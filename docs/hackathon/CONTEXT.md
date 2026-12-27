@@ -5,7 +5,7 @@ This is the **source of truth** for the hackathon. Agents and humans read this f
 **Protocol:** [`AGENTS.md`](../../AGENTS.md)  
 **How to use / update:** [`docs/hackathon/README.md`](./README.md)
 
-Last updated: **2026-12-27** (API Render boot URL rewrite and worker HTTP health for free deploy)
+Last updated: **2026-12-27** (admin `/api/v1/tomato/teams` blocked by API Invalid Host header)
 
 ---
 
@@ -198,11 +198,15 @@ Record choices here as soon as they are made. Empty cells mean "not decided yet"
 | Login | None for now | 2026-12-27 |
 | Eval-hooks env flag name | `TOMATO_EVAL_HOOKS` | 2026-12-27 |
 | Chaos env flag name | `TOMATO_CHAOS_ENABLED` | 2026-12-27 |
-| Deployment target / public URL | Render, free plan, hackathon-only (~30 days). No Vercel split. Public URL not live yet. GitHub repo is public: `https://github.com/alantomanu/Tomato-AI-Platform` | 2026-12-27 |
+| Deployment target / public URL | Render, free plan. Admin: `https://tomato-ai-platform-2.onrender.com`. API: `https://tomato-ai-platform-31o2.onrender.com`. GitHub: `https://github.com/alantomanu/Tomato-AI-Platform` | 2026-12-27 |
 | Render service split | Separate deploys: Postgres, Key Value, API web, worker, admin-web, refund-api. Same GitHub repo, same region | 2026-12-27 |
 | Render worker on free plan | Deploy worker as a **Web Service**, not a background worker. Start `cd apps/worker && uv run python -m worker.main`. Health path `/health`. Render injects `PORT`. Free web services can sleep after 15 minutes idle. | 2026-12-27 |
 | Hosted Postgres URL | Render emits `postgresql://...`. API and worker rewrite to `postgresql+asyncpg://` at startup so SQLAlchemy does not import `psycopg2`. | 2026-12-27 |
-| Public GitHub contents | Remote `dev` includes the gateway, admin Tomato screens, and refund-api (`b6b43ba`). Later advanced-phase work is still local and uncommitted | 2026-12-27 |
+| Render admin-web Node/pnpm | Do not pin `NODE_VERSION=22.12.0` and do not use `corepack enable`. That Node ships Corepack with the old npm signing key. Build with `npm install -g pnpm@8.15.0 && pnpm install --frozen-lockfile && pnpm --filter @fsdp/admin-web build`. Prefer `NODE_VERSION=22.24.0`. | 2026-12-27 |
+| Render API migrations | Free plan has no Pre-Deploy Command. API start command must run `uv run alembic upgrade head` before Uvicorn. First boot failed because `api_applications` did not exist. | 2026-12-27 |
+| Render public URLs | Admin UI: `https://tomato-ai-platform-2.onrender.com`. API: `https://tomato-ai-platform-31o2.onrender.com`. Admin BFF `API_BASE_URL` points at the API host. | 2026-12-27 |
+| API trusted hosts | TrustedHostMiddleware previously allowed only CORS origin hosts. Admin origin and API hostname differ on Render, so BFF and judge calls got `400 invalid_host`. Allow `RENDER_EXTERNAL_HOSTNAME` plus CORS hosts. | 2026-12-27 |
+| Public GitHub contents | Remote `dev` is `d467ff0` and includes the gateway, admin Tomato screens, refund-api, advanced features, asyncpg URL rewrite, and worker `/health`. | 2026-12-27 |
 | Chaos provider names returned by `/api/eval/providers` | `gemini`, `groq` (provider slugs) | 2026-12-27 |
 | Refund-agent location in repo | `apps/refund-api` (backend + simple chat UI) | 2026-12-27 |
 | Control-plane auth for admin UI | No login; writes gated by `TOMATO_ADMIN_MUTATIONS_ENABLED` | 2026-12-27 |
@@ -259,8 +263,8 @@ Update this table as work lands.
 | G3 Shadow traffic | live locally | Shadow comparisons persist; report `completed=3`. Latest audit `match_rate=0` because candidate and live texts differed. |
 | Bonus | Hindi PII and MCP live locally | Hindi Devanagari PII redacted. MCP `POST /mcp` answers `top_spending_team` for yesterday. A/B still deferred. |
 | Eval hooks + chaos header | live | `TOMATO_EVAL_HOOKS`, `X-Tomato-Chaos: fail-provider=<gemini\|groq>` |
-| Public deployment | in progress | Owner is deploying on Render free. API crashed on `psycopg2` because the hosted URL was `postgresql://`. URL rewrite and worker `/health` on `PORT` are implemented locally and still need to be pushed. |
-| Live audit score (local) | 24/24 contract checks passed; Hindi PII and MCP live checks passed | Full live audit after development. Hindi PII and MCP bonuses now live locally. Public deploy not done. Local advanced work remains uncommitted. |
+| Public deployment | in progress | Admin UI is live. `GET /api/v1/tomato/teams` on the admin host currently returns API `400 invalid_host` because TrustedHostMiddleware only allowed the CORS admin hostname, not the API Render hostname. |
+| Live audit score (local) | 24/24 contract checks passed; Hindi PII and MCP live checks passed | Full live audit after development. Hindi PII and MCP bonuses now live locally. Public deploy in progress. |
 
 ---
 
@@ -290,3 +294,6 @@ Update this table as work lands.
 | 2026-12-27 | Owner asked to implement the easiest bonus. Hindi PII shipped locally: Devanagari digit folding in `redact_pii`, unit tests, and a live gateway check. MCP and A/B remain deferred. |
 | 2026-12-27 | Owner asked for the next easiest bonus. MCP shipped locally at `POST /mcp` with read-only spend and health tools. Live `top_spending_team` call succeeded. A/B remains deferred. |
 | 2026-12-27 | Owner asked to add HTTP on the worker for Render free and to fix the API deploy crash. Hosted `postgresql://` URLs now rewrite to `postgresql+asyncpg://`. Worker serves `GET /health` when `PORT` is set so it can run as a free Web Service. |
+| 2026-12-27 | Admin-web Render build failed at `corepack enable` with `Cannot find matching keyid` on Node `22.12.0`. Dashboard build command should install `pnpm@8.15.0` with npm instead of Corepack. |
+| 2026-12-27 | API Render deploy reached Uvicorn, then failed with `relation "api_applications" does not exist`. Free plan start command must run Alembic before the API boots. |
+| 2026-12-27 | Admin `GET /api/v1/tomato/teams` failed with Invalid Host header. Trusted hosts now include Render's public API hostname, not only the admin CORS origin. |

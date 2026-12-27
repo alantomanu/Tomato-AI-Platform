@@ -1,6 +1,7 @@
 """FastAPI application factory and startup wiring."""
 
 import logging
+import os
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -55,6 +56,36 @@ def _expand_trusted_hosts_for_loopback(hosts: list[str]) -> list[str]:
     return sorted(out)
 
 
+def _hostname_from_origin_or_host(value: str) -> str:
+    """Return a bare hostname from a URL, host:port, or hostname."""
+    cleaned = value.strip()
+    if "://" in cleaned:
+        cleaned = cleaned.split("://", 1)[1]
+    return cleaned.split("/", 1)[0].split(":", 1)[0]
+
+
+def _platform_public_hosts() -> list[str]:
+    """
+    Hosts that identify this API process itself.
+
+    Browser CORS origins are the admin UI host. Server-side BFF calls and
+    judges send the API's own Render hostname in ``Host``.
+    """
+    hosts: list[str] = []
+    for raw in (
+        os.getenv("RENDER_EXTERNAL_HOSTNAME"),
+        os.getenv("RENDER_EXTERNAL_URL"),
+        os.getenv("API_TRUSTED_HOSTS"),
+    ):
+        if not raw:
+            continue
+        for part in raw.split(","):
+            host = _hostname_from_origin_or_host(part)
+            if host:
+                hosts.append(host)
+    return hosts
+
+
 def _trusted_hosts_for_middleware(
     hosts: list[str],
     *,
@@ -67,6 +98,7 @@ def _trusted_hosts_for_middleware(
     ``http://host.docker.internal:8000/metrics`` against an API bound on the host.
     """
     out = set(_expand_trusted_hosts_for_loopback(hosts))
+    out.update(_platform_public_hosts())
     if allow_docker_desktop_scrape_host:
         out.add("host.docker.internal")
     return sorted(out)

@@ -45,6 +45,22 @@ pnpm run dev:refund   # http://localhost:8010
 
 The worker stays a background process locally. On Render free, deploy it as a **Web Service** with start command `cd apps/worker && uv run python -m worker.main` and health path `/health`. Render injects `PORT`; the worker then serves `GET /health`. Hosted Postgres URLs may be `postgresql://...`; API and worker rewrite them to `postgresql+asyncpg://` at startup.
 
+Render Free has no Pre-Deploy Command. Run Alembic from the **API start command** so tables exist before Uvicorn boots:
+
+```bash
+cd apps/api && uv run alembic upgrade head && uv run uvicorn api.main:app --host 0.0.0.0 --port $PORT
+```
+
+Admin-web on Render: do **not** use `corepack enable`. Node `22.12.0` ships an old Corepack that fails with `Cannot find matching keyid`. Use:
+
+```bash
+npm install -g pnpm@8.15.0 && pnpm install --frozen-lockfile && pnpm --filter @fsdp/admin-web build
+```
+
+Start with `pnpm --filter @fsdp/admin-web start`. Set `NODE_VERSION` to `22.24.0` or leave it unset.
+
+Admin-web `API_BASE_URL` must be the FastAPI origin, for example `https://tomato-ai-platform-31o2.onrender.com`. The API CORS origin must be the admin origin. Render injects `RENDER_EXTERNAL_HOSTNAME` so the API accepts its own public Host header.
+
 Gateway contract:
 
 - `POST /v1/chat/completions` with `Authorization: Bearer <tomato_api_key>`
