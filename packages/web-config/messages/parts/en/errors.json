@@ -1,0 +1,6 @@
+{
+  "errors": {
+    "unknown": "An unexpected error occurred. Please try again.",
+    "schema_outdated": "The server is not fully configured yet. Complete the setup steps in the project README, including syncing the data store, then try again."
+  }
+}

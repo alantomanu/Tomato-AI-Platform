@@ -1,0 +1,20 @@
+{
+  "name": "@fsdp/design-tokens",
+  "version": "0.1.0",
+  "private": true,
+  "description": "FSDP theme CSS variables, Tailwind preset, and viewport meta colors",
+  "exports": {
+    "./tokens.css": "./src/tokens.css",
+    "./tailwind-preset": "./tailwind-preset.js",
+    "./theme-meta": {
+      "types": "./src/theme-meta.ts",
+      "default": "./src/theme-meta.ts"
+    }
+  },
+  "scripts": {
+    "type-check": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.3"
+  }
+}

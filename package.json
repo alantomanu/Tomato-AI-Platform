@@ -1,0 +1,43 @@
+{
+  "name": "tomato-ai-platform",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Tomato AI Platform admin dashboard and API.",
+  "scripts": {
+    "dev:admin": "pnpm --filter @fsdp/admin-web dev",
+    "db:migrate": "cd apps/api && uv run alembic upgrade head",
+    "dev:api": "pnpm run db:migrate && cd apps/api && uv run uvicorn api.main:app --reload --reload-dir src --reload-dir ../../packages/infrastructure/src --reload-dir ../../packages/application/src --reload-dir ../../packages/domain/src --port 8000",
+    "dev:worker": "pnpm run db:migrate && cd apps/worker && uv run python -m worker.main",
+    "build": "pnpm -r build",
+    "lint": "pnpm -r lint",
+    "format": "prettier --check .",
+    "format:fix": "prettier --write .",
+    "type-check": "pnpm -r type-check",
+    "test": "pnpm run test:unit && pnpm run test:integration && pnpm run test:functional",
+    "test:unit": "pnpm --filter @fsdp/ui test:unit && uv run --directory apps/api --extra dev pytest -m \"not integration and not functional and not e2e\" && uv run --directory apps/worker --extra dev pytest -m \"not integration and not functional and not e2e\" && uv run --directory packages/domain --extra dev pytest && uv run --directory packages/application --extra dev pytest && uv run --directory packages/infrastructure --extra dev pytest -m \"not integration\" && pnpm --filter @fsdp/admin-web test:unit",
+    "test:integration:prepare": "bash scripts/ensure-integration-test-database.sh",
+    "test:integration": "pnpm run test:integration:prepare && uv run --directory apps/api --extra dev pytest -m integration && uv run --directory apps/worker --extra dev pytest -m integration",
+    "test:functional": "uv run --directory apps/api --extra dev pytest -m functional && pnpm --filter @fsdp/admin-web test:functional",
+    "test:e2e": "playwright test --project=admin-web",
+    "test:e2e:full-stack": "E2E_FULL_STACK=1 playwright test --project=admin-web",
+    "test:e2e:visual": "playwright test --project=admin-web-visual",
+    "test:e2e:visual:update": "playwright test --project=admin-web-visual --update-snapshots",
+    "test:coverage": "uv run --directory apps/api --extra dev pytest --cov=src/api --cov-report=term-missing --cov-fail-under=90 && uv run --directory apps/worker --extra dev pytest --cov=src/worker --cov-report=term-missing --cov-fail-under=90 && pnpm --filter @fsdp/admin-web test:coverage",
+    "test:report": "pnpm test:coverage && pnpm test:e2e",
+    "clean": "pnpm -r clean && rm -rf node_modules",
+    "git-merge-main": "bash scripts/git-merge-origin-main.sh",
+    "validate-commit": "bash scripts/validate-commit-rules.sh"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.55.1",
+    "@types/node": "^22.15.32",
+    "eslint": "^9.39.1",
+    "prettier": "^3.8.3",
+    "typescript": "^5.9.3"
+  },
+  "engines": {
+    "node": ">=20.9.0",
+    "pnpm": ">=8.0.0"
+  },
+  "packageManager": "pnpm@8.15.0"
+}

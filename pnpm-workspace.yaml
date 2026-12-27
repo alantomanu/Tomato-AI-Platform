@@ -1,0 +1,6 @@
+packages:
+  - 'apps/*'
+  - 'packages/design-tokens'
+  - 'packages/web-config'
+  - 'packages/file-storage'
+  - 'packages/ui'

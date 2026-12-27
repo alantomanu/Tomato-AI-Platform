@@ -1,0 +1,59 @@
+{
+  "api_applications": {
+    "page_description": "Register API clients and copy each client secret once.",
+    "register_title": "Register application",
+    "display_name_label": "Display name",
+    "delete_application": "Delete",
+    "delete_application_confirm_title": "Delete this application?",
+    "delete_application_confirm_body": "The client id and credentials will be removed permanently. Any integration using this application will stop working. This cannot be undone.",
+    "secret_once_title": "New credentials (copy and store safely)",
+    "secret_masked_hint": "The client secret is hidden by default. Use Copy secret or Show only when your screen is private.",
+    "empty_state": "No applications yet. Register one to obtain a client id and secret.",
+    "tooltips": {
+      "register_new": {
+        "heading": "Register application",
+        "description": "Create a new client id and secret for an integration."
+      },
+      "copy_client_id": {
+        "heading": "Copy client id",
+        "description": "Copy the client id to the clipboard."
+      },
+      "show_secret": {
+        "heading": "Show secret",
+        "description": "Reveal the one-time client secret on screen."
+      },
+      "hide_secret": {
+        "heading": "Hide secret",
+        "description": "Mask the client secret again."
+      },
+      "copy_secret": {
+        "heading": "Copy secret",
+        "description": "Copy the client secret to the clipboard."
+      },
+      "copy_env_block": {
+        "heading": "Copy as .env block",
+        "description": "Copy client_id and client_secret as two lines for a .env file."
+      },
+      "submit_register": {
+        "heading": "Register",
+        "description": "Save this application and show credentials once."
+      },
+      "cancel_register": {
+        "heading": "Cancel",
+        "description": "Close the form without registering."
+      },
+      "deactivate": {
+        "heading": "Deactivate",
+        "description": "Stop new OAuth tokens until reactivated."
+      },
+      "activate": {
+        "heading": "Activate",
+        "description": "Allow OAuth tokens again for this application."
+      },
+      "delete_application": {
+        "heading": "Delete application",
+        "description": "Permanently remove this client id and credentials."
+      }
+    }
+  }
+}

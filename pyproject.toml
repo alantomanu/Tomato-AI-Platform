@@ -1,0 +1,41 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "tomato-ai-platform"
+version = "0.1.0"
+description = "Development tooling for Tomato AI Platform."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = []
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["devtools*"]
+
+[tool.uv]
+package = true
+
+[project.scripts]
+infra-up = "devtools.infra_cli:infra_up"
+infra-down = "devtools.infra_cli:infra_down"
+infra-restart = "devtools.infra_cli:infra_restart"
+infra-logs = "devtools.infra_cli:infra_logs"
+infra-ps = "devtools.infra_cli:infra_ps"
+infra-reset = "devtools.infra_cli:infra_reset"
+
+[tool.uv.workspace]
+members = [
+    "apps/api",
+    "apps/worker",
+    "packages/config",
+    "packages/shared",
+    "packages/domain",
+    "packages/eventing",
+    "packages/file-storage",
+    "packages/application",
+    "packages/ai-services",
+    "packages/infrastructure",
+    "packages/observability",
+]

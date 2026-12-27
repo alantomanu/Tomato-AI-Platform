@@ -1,0 +1,106 @@
+{
+  "api_applications": {
+    "page_description": "Register API clients and copy each client secret once.",
+    "register_title": "Register application",
+    "display_name_label": "Display name",
+    "delete_application": "Delete",
+    "delete_application_confirm_title": "Delete this application?",
+    "delete_application_confirm_body": "The client id and credentials will be removed permanently. Any integration using this application will stop working. This cannot be undone.",
+    "secret_once_title": "New credentials (copy and store safely)",
+    "secret_masked_hint": "The client secret is hidden by default. Use Copy secret or Show only when your screen is private.",
+    "empty_state": "No applications yet. Register one to obtain a client id and secret.",
+    "tooltips": {
+      "register_new": {
+        "heading": "Register application",
+        "description": "Create a new client id and secret for an integration."
+      },
+      "copy_client_id": {
+        "heading": "Copy client id",
+        "description": "Copy the client id to the clipboard."
+      },
+      "show_secret": {
+        "heading": "Show secret",
+        "description": "Reveal the one-time client secret on screen."
+      },
+      "hide_secret": {
+        "heading": "Hide secret",
+        "description": "Mask the client secret again."
+      },
+      "copy_secret": {
+        "heading": "Copy secret",
+        "description": "Copy the client secret to the clipboard."
+      },
+      "copy_env_block": {
+        "heading": "Copy as .env block",
+        "description": "Copy client_id and client_secret as two lines for a .env file."
+      },
+      "submit_register": {
+        "heading": "Register",
+        "description": "Save this application and show credentials once."
+      },
+      "cancel_register": {
+        "heading": "Cancel",
+        "description": "Close the form without registering."
+      },
+      "deactivate": {
+        "heading": "Deactivate",
+        "description": "Stop new OAuth tokens until reactivated."
+      },
+      "activate": {
+        "heading": "Activate",
+        "description": "Allow OAuth tokens again for this application."
+      },
+      "delete_application": {
+        "heading": "Delete application",
+        "description": "Permanently remove this client id and credentials."
+      }
+    }
+  },
+  "common": {
+    "done": "Done",
+    "error": "Error",
+    "deleting": "Deleting…",
+    "back": "Back",
+    "go_back": "Go back to previous page",
+    "skip_to_main": "Skip to main content",
+    "platform_admin": "Tomato AI",
+    "admin_portal": "Platform",
+    "search_short": "Search…",
+    "client_secret": "Client secret",
+    "page_dashboard": "Dashboard",
+    "page_applications": "Applications"
+  },
+  "dashboard": {
+    "page_description": "Overview and quick links for Tomato AI Platform.",
+    "applications_card_title": "Applications",
+    "applications_card_body": "Register OAuth clients, copy secrets once, and manage application status.",
+    "applications_card_link": "Open Applications"
+  },
+  "errors": {
+    "unknown": "An unexpected error occurred. Please try again.",
+    "schema_outdated": "The server is not fully configured yet. Complete the setup steps in the project README, including syncing the data store, then try again."
+  },
+  "layout": {
+    "metadata_title_default": "Tomato AI Platform",
+    "metadata_title_template": "%s — Tomato AI",
+    "metadata_description": "Tomato AI Platform admin dashboard and API client credentials."
+  },
+  "nav": {
+    "primary": "Primary",
+    "primary_navigation": "Primary navigation",
+    "open_navigation": "Open navigation",
+    "close_navigation": "Close navigation",
+    "expand_navigation": "Expand navigation",
+    "collapse_navigation": "Collapse navigation",
+    "expand_nav_description": "Show the full sidebar labels and sections.",
+    "collapse_nav_description": "Collapse the sidebar to a slim rail for more content space.",
+    "brand_sr_only": "Tomato AI Platform",
+    "breadcrumb": "Breadcrumb",
+    "command_palette": "Command palette",
+    "command_palette_placeholder": "Search navigation and actions…",
+    "search_commands": "Search commands",
+    "no_matches": "No matches",
+    "open_command_palette": "Open command palette",
+    "command_palette_description": "Search pages and actions. Shortcut: ⌘K or Ctrl+K."
+  }
+}

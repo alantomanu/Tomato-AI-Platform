@@ -1,0 +1,20 @@
+{
+  "nav": {
+    "primary": "Primary",
+    "primary_navigation": "Primary navigation",
+    "open_navigation": "Open navigation",
+    "close_navigation": "Close navigation",
+    "expand_navigation": "Expand navigation",
+    "collapse_navigation": "Collapse navigation",
+    "expand_nav_description": "Show the full sidebar labels and sections.",
+    "collapse_nav_description": "Collapse the sidebar to a slim rail for more content space.",
+    "brand_sr_only": "Tomato AI Platform",
+    "breadcrumb": "Breadcrumb",
+    "command_palette": "Command palette",
+    "command_palette_placeholder": "Search navigation and actions…",
+    "search_commands": "Search commands",
+    "no_matches": "No matches",
+    "open_command_palette": "Open command palette",
+    "command_palette_description": "Search pages and actions. Shortcut: ⌘K or Ctrl+K."
+  }
+}

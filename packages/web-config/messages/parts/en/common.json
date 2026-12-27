@@ -1,0 +1,16 @@
+{
+  "common": {
+    "done": "Done",
+    "error": "Error",
+    "deleting": "Deleting…",
+    "back": "Back",
+    "go_back": "Go back to previous page",
+    "skip_to_main": "Skip to main content",
+    "platform_admin": "Tomato AI",
+    "admin_portal": "Platform",
+    "search_short": "Search…",
+    "client_secret": "Client secret",
+    "page_dashboard": "Dashboard",
+    "page_applications": "Applications"
+  }
+}

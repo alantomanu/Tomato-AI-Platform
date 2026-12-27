@@ -1,0 +1,56 @@
+[project]
+name = "py-config"
+version = "0.1.0"
+description = "Centralized configuration management for Python services"
+requires-python = ">=3.11"
+dependencies = [
+    "pydantic>=2.0.0",
+    "pydantic-settings>=2.0.0",
+]
+
+[project.optional-dependencies]
+# Secret manager backends
+aws = [
+    "boto3>=1.28.0",
+]
+vault = [
+    "hvac>=1.2.0",
+]
+gcp = [
+    "google-cloud-secret-manager>=2.16.0",
+]
+azure = [
+    "azure-keyvault-secrets>=4.7.0",
+    "azure-identity>=1.14.0",
+]
+# All secret backends
+all-secrets = [
+    "boto3>=1.28.0",
+    "hvac>=1.2.0",
+    "google-cloud-secret-manager>=2.16.0",
+    "azure-keyvault-secrets>=4.7.0",
+    "azure-identity>=1.14.0",
+]
+# Development tools
+dev = [
+    "pytest>=7.0.0",
+    "pytest-cov>=4.0.0",
+    "pytest-asyncio>=0.21.0",
+    "mypy>=1.0.0",
+    "ruff>=0.1.0",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.mypy]
+python_version = "3.11"
+strict = true
+warn_return_any = true
+warn_unused_configs = true
+disallow_untyped_defs = true

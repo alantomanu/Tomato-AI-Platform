@@ -1,0 +1,138 @@
+@import "@fsdp/design-tokens/tokens.css";
+@import "tailwindcss";
+@config "../../tailwind.config.js";
+
+html,
+body {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  padding: 0;
+  font-family: var(--font-manrope), ui-sans-serif, system-ui, sans-serif;
+  background-color: var(--color-surface);
+  color: var(--color-on-surface);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+
+::selection {
+  background-color: var(--color-primary-200);
+  color: var(--color-primary-900);
+}
+
+/*
+ * When the app shell is mounted it fills the viewport and owns all scrolling
+ * (only the <main> region scrolls vertically). This class is toggled on <body>
+ * so pages outside the shell keep their natural document scroll behaviour.
+ */
+body.app-shell-active {
+  overflow: hidden;
+}
+
+/* Actionable controls: hand cursor (pointer) on hover */
+:where(
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]):not([disabled]),
+  input[type="submit"]:not(:disabled),
+  input[type="button"]:not(:disabled),
+  input[type="reset"]:not(:disabled)
+) {
+  cursor: pointer;
+}
+
+a[href]:not([aria-disabled="true"]) {
+  cursor: pointer;
+}
+
+label:has(input[type="checkbox"]:not(:disabled)),
+label:has(input[type="radio"]:not(:disabled)) {
+  cursor: pointer;
+}
+
+select:enabled {
+  cursor: pointer;
+}
+
+:where(
+  button:disabled,
+  [role="button"][aria-disabled="true"],
+  [role="button"][disabled],
+  input[type="submit"]:disabled,
+  input[type="button"]:disabled,
+  input[type="reset"]:disabled
+) {
+  cursor: not-allowed;
+}
+
+/* WCAG: visible keyboard focus for all interactive elements */
+:where(a, button, input, select, textarea, [tabindex]):focus-visible {
+  outline: 2px solid var(--color-primary-600);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+/* WCAG 2.4.1: skip link — visually hidden until focused */
+.skip-to-content {
+  position: absolute;
+  left: 0.5rem;
+  top: 0.5rem;
+  z-index: 100;
+  transform: translateY(-150%);
+  background-color: var(--color-primary-700);
+  color: var(--color-on-primary);
+  padding: 0.5rem 1rem;
+  border-radius: 0.5rem;
+  font-weight: 600;
+  font-size: 0.875rem;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+  transition: transform 150ms ease-out;
+}
+
+.skip-to-content:focus,
+.skip-to-content:focus-visible {
+  transform: translateY(0);
+  outline: 2px solid var(--color-primary-200);
+  outline-offset: 2px;
+}
+
+/* Queued / running progress bar shimmer (long-running job rows) */
+@keyframes lp-queue-progress-shimmer {
+  0% {
+    background-position: 120% 0;
+  }
+  100% {
+    background-position: -120% 0;
+  }
+}
+
+.lp-queue-progress-track::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  border-radius: inherit;
+  pointer-events: none;
+  background: linear-gradient(
+    105deg,
+    transparent 0%,
+    rgb(255 255 255 / 0.5) 45%,
+    transparent 85%
+  );
+  background-size: 220% 100%;
+  animation: lp-queue-progress-shimmer 2.1s ease-in-out infinite;
+}
+
+/* Respect user motion preferences */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

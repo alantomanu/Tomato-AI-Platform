@@ -1,0 +1,7 @@
+{
+  "layout": {
+    "metadata_title_default": "Tomato AI Platform",
+    "metadata_title_template": "%s — Tomato AI",
+    "metadata_description": "Tomato AI Platform admin dashboard and API client credentials."
+  }
+}

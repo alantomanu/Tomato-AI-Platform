@@ -1,0 +1,8 @@
+{
+  "dashboard": {
+    "page_description": "Overview and quick links for Tomato AI Platform.",
+    "applications_card_title": "Applications",
+    "applications_card_body": "Register OAuth clients, copy secrets once, and manage application status.",
+    "applications_card_link": "Open Applications"
+  }
+}
