@@ -156,8 +156,26 @@ export function TomatoTeamsView({ controller }: { controller: Controller }) {
                   onChange={(event) => controller.setBudgetInr(event.target.value)}
                 />
               </label>
+              <label className="flex flex-col gap-1 text-sm">
+                <span>{t("token_limit")}</span>
+                <Input
+                  value={controller.tokenLimit}
+                  onChange={(event) => controller.setTokenLimit(event.target.value)}
+                />
+              </label>
               <Button type="button" onClick={() => void controller.saveLimits()}>
                 {t("save_limits")}
+              </Button>
+              <label className="flex flex-col gap-1 text-sm sm:col-span-2">
+                <span>{t("blocked_topics")}</span>
+                <Input
+                  value={controller.blockedTopics}
+                  onChange={(event) => controller.setBlockedTopics(event.target.value)}
+                  placeholder={t("blocked_topics_placeholder")}
+                />
+              </label>
+              <Button type="button" onClick={() => void controller.saveGuardrails()}>
+                {t("save_guardrails")}
               </Button>
             </div>
           </div>

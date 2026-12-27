@@ -46,6 +46,20 @@ export const primaryNavItems: AppNavItem[] = [
     icon: ChartIcon,
     description: "Token usage and estimated spend",
   },
+  {
+    id: "prompts",
+    label: "Prompts",
+    href: "/prompts",
+    icon: KeysIcon,
+    description: "Versioned prompt registry and promotion",
+  },
+  {
+    id: "evals",
+    label: "Evals",
+    href: "/evals",
+    icon: ChartIcon,
+    description: "Prompt and model comparison runs",
+  },
 ];
 
 /** Secondary navigation pinned to the bottom of the sidebar. */

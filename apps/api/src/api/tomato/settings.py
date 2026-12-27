@@ -30,6 +30,9 @@ class TomatoRuntimeSettings:
     key_rpm: int
     circuit_failure_threshold: int
     circuit_open_seconds: int
+    cache_enabled: bool
+    shadow_model: str
+    embedding_timeout_seconds: float
 
 
 def load_tomato_settings() -> TomatoRuntimeSettings:
@@ -54,4 +57,7 @@ def load_tomato_settings() -> TomatoRuntimeSettings:
         key_rpm=int(os.getenv("TOMATO_DEFAULT_KEY_RPM") or "60"),
         circuit_failure_threshold=int(os.getenv("TOMATO_CIRCUIT_FAILURE_THRESHOLD") or "5"),
         circuit_open_seconds=int(os.getenv("TOMATO_CIRCUIT_OPEN_SECONDS") or "30"),
+        cache_enabled=_flag("TOMATO_CACHE_ENABLED", default=True),
+        shadow_model=(os.getenv("TOMATO_SHADOW_MODEL") or "").strip(),
+        embedding_timeout_seconds=float(os.getenv("TOMATO_EMBEDDING_TIMEOUT_SECONDS") or "8"),
     )

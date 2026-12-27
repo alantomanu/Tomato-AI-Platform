@@ -7,21 +7,34 @@ import os
 from application.tomato.complete_chat import CompleteChat
 from application.tomato.dashboard import TomatoDashboard
 from application.tomato.eval_hooks import EvalHooks
+from application.tomato.registry import EvalControl, PromptRegistry
 from application.tomato.teams import TeamManagement
 from infrastructure.adapters.cache.redis_client import create_redis_client
 from infrastructure.adapters.eventing.redis.publisher import RedisEventPublisher
+from infrastructure.tomato.advanced_store import (
+    SqlAlchemyEvalJobRepository,
+    SqlAlchemyGuardrailRepository,
+    SqlAlchemyPromptRepository,
+    SqlAlchemyShadowRepository,
+)
+from infrastructure.tomato.embeddings import FakeEmbeddingClient, GeminiEmbeddingClient
 from infrastructure.tomato.providers import FakeChatProvider, GeminiChatProvider, GroqChatProvider
 from infrastructure.tomato.queries import (
     SqlAlchemyDashboardRepository,
     SqlAlchemyEvalRepository,
-    SqlAlchemyPolicyRepository,
 )
 from infrastructure.tomato.redis_runtime import (
+    EVAL_EVENT_TYPE,
+    SHADOW_EVENT_TYPE,
     InMemoryCircuitStore,
+    InMemoryJobQueue,
+    InMemoryLatencyStore,
     InMemoryLimitStore,
     InMemoryProviderQuotaStore,
     InMemoryTraceQueue,
     RedisCircuitStore,
+    RedisJobQueue,
+    RedisLatencyStore,
     RedisLimitStore,
     RedisProviderQuotaStore,
     RedisTraceQueue,
@@ -29,12 +42,25 @@ from infrastructure.tomato.redis_runtime import (
 from infrastructure.tomato.repositories import (
     SqlAlchemyApiKeyRepository,
     SqlAlchemyCatalogueRepository,
-    SqlAlchemyProviderQuotaRepository,
     SqlAlchemyTeamRepository,
 )
 from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from api.tomato.hot_path_cache import (
+    CachedApiKeyRepository,
+    CachedCatalogueRepository,
+    CachedGuardrailRepository,
+    CachedPolicyRepository,
+    CachedProviderQuotaRepository,
+    FactoryApiKeyRepository,
+    FactoryCatalogueRepository,
+    FactoryGuardrailRepository,
+    FactoryPolicyRepository,
+    FactoryPromptRepository,
+    FactoryProviderQuotaRepository,
+    FactorySemanticCacheStore,
+)
 from api.tomato.settings import TomatoRuntimeSettings, load_tomato_settings
 
 _publisher: RedisEventPublisher | None = None
@@ -43,6 +69,9 @@ _fake_limits = InMemoryLimitStore()
 _fake_circuits = InMemoryCircuitStore()
 _fake_queue = InMemoryTraceQueue()
 _fake_quotas = InMemoryProviderQuotaStore()
+_fake_eval_queue = InMemoryJobQueue()
+_fake_shadow_queue = InMemoryJobQueue()
+_fake_latency = InMemoryLatencyStore()
 
 
 def tomato_settings() -> TomatoRuntimeSettings:
@@ -86,17 +115,12 @@ def build_providers(settings: TomatoRuntimeSettings) -> dict:
 
 
 async def build_complete_chat(
-    session: AsyncSession,
     *,
     redis_url: str,
     event_bus_dsn: str,
 ) -> CompleteChat:
     settings = tomato_settings()
-    catalogue = SqlAlchemyCatalogueRepository(session)
-    await catalogue.ensure_default_catalogue(
-        gemini_model=settings.gemini_model,
-        groq_model=settings.groq_model,
-    )
+    catalogue = CachedCatalogueRepository(FactoryCatalogueRepository())
     if use_fake_providers():
         limits = _fake_limits
         circuits = _fake_circuits
@@ -113,6 +137,17 @@ async def build_complete_chat(
         )
         queue = RedisTraceQueue(await event_publisher(event_bus_dsn))
         quota_store = RedisProviderQuotaStore(redis)
+        latency = RedisLatencyStore(redis)
+        shadow_queue = RedisJobQueue(await event_publisher(event_bus_dsn), SHADOW_EVENT_TYPE)
+        embeddings = (
+            FakeEmbeddingClient()
+            if not settings.gemini_api_key
+            else GeminiEmbeddingClient(settings.gemini_api_key)
+        )
+    if use_fake_providers():
+        latency = _fake_latency
+        shadow_queue = _fake_shadow_queue
+        embeddings = FakeEmbeddingClient()
     return CompleteChat(
         catalogue=catalogue,
         providers=build_providers(settings),
@@ -125,9 +160,17 @@ async def build_complete_chat(
         chaos_enabled=settings.chaos_enabled,
         default_team_rpm=settings.team_rpm,
         default_key_rpm=settings.key_rpm,
-        policies=SqlAlchemyPolicyRepository(session),
-        quotas=SqlAlchemyProviderQuotaRepository(session),
+        policies=CachedPolicyRepository(FactoryPolicyRepository()),
+        quotas=CachedProviderQuotaRepository(FactoryProviderQuotaRepository()),
         quota_store=quota_store,
+        guardrails=CachedGuardrailRepository(FactoryGuardrailRepository()),
+        cache=FactorySemanticCacheStore(),
+        embeddings=embeddings,
+        prompts=FactoryPromptRepository(),
+        latency=latency,
+        shadow_queue=shadow_queue,
+        cache_enabled=settings.cache_enabled,
+        shadow_model=settings.shadow_model or None,
     )
 
 
@@ -149,5 +192,33 @@ def build_eval_hooks(session: AsyncSession) -> EvalHooks:
     return EvalHooks(build_team_management(session), SqlAlchemyEvalRepository(session))
 
 
+def build_gateway_key_repository() -> CachedApiKeyRepository:
+    return CachedApiKeyRepository(FactoryApiKeyRepository())
+
+
 def build_key_repository(session: AsyncSession) -> SqlAlchemyApiKeyRepository:
     return SqlAlchemyApiKeyRepository(session)
+
+
+def build_prompt_registry(session: AsyncSession) -> PromptRegistry:
+    return PromptRegistry(SqlAlchemyPromptRepository(session))
+
+
+async def build_eval_control(
+    session: AsyncSession,
+    *,
+    event_bus_dsn: str,
+) -> EvalControl:
+    if use_fake_providers():
+        queue = _fake_eval_queue
+    else:
+        queue = RedisJobQueue(await event_publisher(event_bus_dsn), EVAL_EVENT_TYPE)
+    return EvalControl(SqlAlchemyEvalJobRepository(session), queue)
+
+
+def build_guardrails(session: AsyncSession) -> SqlAlchemyGuardrailRepository:
+    return SqlAlchemyGuardrailRepository(session)
+
+
+def build_shadow_report(session: AsyncSession) -> SqlAlchemyShadowRepository:
+    return SqlAlchemyShadowRepository(session)

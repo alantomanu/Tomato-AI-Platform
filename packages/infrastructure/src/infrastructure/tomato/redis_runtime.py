@@ -20,6 +20,8 @@ from infrastructure.adapters.eventing.redis.publisher import RedisEventPublisher
 logger = logging.getLogger(__name__)
 
 TRACE_EVENT_TYPE = "tomato.gateway.request.completed"
+EVAL_EVENT_TYPE = "tomato.eval.run.requested"
+SHADOW_EVENT_TYPE = "tomato.shadow.compare.requested"
 
 
 class RedisLimitStore:
@@ -278,6 +280,70 @@ class RedisTraceQueue:
             return False
 
 
+class RedisJobQueue:
+    def __init__(self, publisher: RedisEventPublisher, event_type: str) -> None:
+        self._publisher = publisher
+        self._event_type = event_type
+
+    async def publish(self, event: dict[str, Any], timeout_seconds: float) -> bool:
+        envelope = EventEnvelope(
+            event_id=str(event.get("event_id") or uuid4()),
+            event_type=self._event_type,
+            aggregate_id=str(event.get("run_id") or event.get("request_id") or uuid4()),
+            payload=event,
+            metadata=EventMetadata(
+                correlation_id=str(event.get("request_id") or event.get("run_id") or uuid4()),
+                timestamp=datetime.now(UTC),
+                source="tomato-api",
+            ),
+        )
+        try:
+            result = await asyncio.wait_for(self._publisher.publish(envelope), timeout=timeout_seconds)
+            return bool(result.published)
+        except Exception:
+            logger.exception("Job enqueue failed", extra={"event_type": self._event_type})
+            return False
+
+
+class RedisLatencyStore:
+    def __init__(self, redis: Redis) -> None:
+        self._redis = redis
+
+    async def observe(self, model_key: str, latency_ms: int) -> None:
+        try:
+            key = f"latency:{model_key}"
+            previous = await self._redis.get(key)
+            if previous is None:
+                value = float(latency_ms)
+            else:
+                value = (0.7 * float(previous)) + (0.3 * float(latency_ms))
+            await self._redis.set(key, str(value), ex=3600)
+        except Exception:
+            logger.exception("Latency store unavailable")
+
+    async def observed_rank(self, model_key: str, fallback: int) -> int:
+        try:
+            raw = await self._redis.get(f"latency:{model_key}")
+            if raw is None:
+                return fallback
+            return max(1, int(round(float(raw))))
+        except Exception:
+            return fallback
+
+
+class InMemoryLatencyStore:
+    def __init__(self) -> None:
+        self._values: dict[str, float] = {}
+
+    async def observe(self, model_key: str, latency_ms: int) -> None:
+        previous = self._values.get(model_key)
+        self._values[model_key] = float(latency_ms) if previous is None else (0.7 * previous) + (0.3 * latency_ms)
+
+    async def observed_rank(self, model_key: str, fallback: int) -> int:
+        value = self._values.get(model_key)
+        return fallback if value is None else max(1, int(round(value)))
+
+
 class InMemoryLimitStore:
     def __init__(self) -> None:
         self._counts: dict[str, int] = {}
@@ -389,3 +455,7 @@ class InMemoryTraceQueue:
     async def publish(self, event: dict[str, Any], timeout_seconds: float) -> bool:
         self.events.append(event)
         return True
+
+
+class InMemoryJobQueue(InMemoryTraceQueue):
+    pass

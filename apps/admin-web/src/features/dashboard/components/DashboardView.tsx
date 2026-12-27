@@ -4,13 +4,17 @@ import { Spinner } from "@fsdp/ui";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
-import { fetchTomatoOverview } from "@/features/tomato/services/tomatoService";
-import type { TomatoOverview } from "@/features/tomato/types/tomato";
+import {
+  fetchTomatoOverview,
+  fetchTomatoShadowReport,
+} from "@/features/tomato/services/tomatoService";
+import type { TomatoOverview, TomatoShadowReport } from "@/features/tomato/types/tomato";
 
 export function DashboardView() {
   const t = useTranslations("dashboard");
   const tomato = useTranslations("tomato");
   const [overview, setOverview] = useState<TomatoOverview | null>(null);
+  const [shadow, setShadow] = useState<TomatoShadowReport | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
 
@@ -18,9 +22,13 @@ export function DashboardView() {
     let cancelled = false;
     void (async () => {
       try {
-        const data = await fetchTomatoOverview();
+        const [data, shadowReport] = await Promise.all([
+          fetchTomatoOverview(),
+          fetchTomatoShadowReport(),
+        ]);
         if (!cancelled) {
           setOverview(data);
+          setShadow(shadowReport);
         }
       } catch (error) {
         if (!cancelled) {
@@ -63,7 +71,27 @@ export function DashboardView() {
               label={tomato("error_rate")}
               value={`${Math.round((overview.error_rate || 0) * 100)}%`}
             />
+            <Metric
+              label={tomato("cache_hit_rate")}
+              value={`${Math.round((overview.cache_hit_rate || 0) * 100)}%`}
+            />
+            <Metric
+              label={tomato("shadow_match_rate")}
+              value={`${Math.round((shadow?.match_rate || 0) * 100)}%`}
+            />
           </dl>
+        ) : null}
+        {overview?.spend_by_team && overview.spend_by_team.length > 0 ? (
+          <div className="mt-4">
+            <h3 className="text-sm font-semibold text-onSurface">{tomato("spend_by_team")}</h3>
+            <ul className="mt-2 space-y-1 text-sm text-onSurfaceVariant">
+              {overview.spend_by_team.map((row) => (
+                <li key={row.team_id}>
+                  {row.team_name}: {row.spend_inr} INR · {row.total_tokens} tokens
+                </li>
+              ))}
+            </ul>
+          </div>
         ) : null}
       </section>
 

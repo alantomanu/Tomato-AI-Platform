@@ -14,6 +14,7 @@ from observability.health import DatabaseCheck, RedisCheck
 from api.api.errors.handlers import register_api_exception_handlers
 from api.api.tomato_eval import router as tomato_eval_router
 from api.api.tomato_gateway import router as tomato_gateway_router
+from api.api.tomato_mcp import router as tomato_mcp_router
 from api.api.v1.router import build_api_v1_router
 from api.bootstrap.dependencies import BootstrapContainer
 from api.bootstrap.initial_api_application_bootstrap import ensure_initial_api_application
@@ -154,7 +155,12 @@ def create_app(container: BootstrapContainer) -> FastAPI:
     # Create health checks
     health_checks = []
     if container.settings.observability.health_check_database:
-        health_checks.append(DatabaseCheck(database_url=container.settings.database_url))
+        health_checks.append(
+            DatabaseCheck(
+                database_url=container.settings.database_url,
+                enable_ssl=container.settings.database_enable_ssl,
+            )
+        )
     if container.settings.observability.health_check_redis:
         health_checks.append(RedisCheck(redis_url=container.settings.redis_url))
 
@@ -233,6 +239,7 @@ def create_app(container: BootstrapContainer) -> FastAPI:
     app.include_router(build_api_v1_router(prefix=container.settings.api_prefix))
     app.include_router(tomato_gateway_router)
     app.include_router(tomato_eval_router)
+    app.include_router(tomato_mcp_router)
 
     @app.get("/", tags=["root"], summary="Service metadata")
     def read_root() -> dict[str, str]:

@@ -25,6 +25,7 @@ from worker.bootstrap.dependencies import build_container
 from worker.bootstrap.job_runner import WorkerJobRunner
 from worker.config.settings import load_settings
 from worker.config.startup_requirements import validate_worker_serving_requirements
+from worker.health.http_server import start_worker_health_server
 
 
 def _promote_worker_scoped_aws_keys_for_boto() -> None:
@@ -83,6 +84,14 @@ def main() -> None:
     # Additional validation with fail-fast behavior
     logger.info("Running startup validation checks...")
     fail_fast_on_invalid_config(settings, exit_on_failure=True)
+
+    # Render free web services probe PORT. Bind before DB/Redis wiring so the
+    # host health check can succeed while the worker finishes starting.
+    start_worker_health_server(
+        service_name=settings.service_name,
+        environment=settings.environment,
+        logger=logger,
+    )
 
     # Setup observability (structured logging with correlation ID support)
     logger.info("Setting up observability...")

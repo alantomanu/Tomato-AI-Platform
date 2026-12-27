@@ -8,6 +8,7 @@ import {
   fetchTomatoKeys,
   fetchTomatoTeams,
   revokeTomatoKey,
+  updateTomatoGuardrails,
   updateTomatoLimits,
   updateTomatoRouting,
   updateTomatoTeam,
@@ -26,6 +27,8 @@ export function useTomatoTeamsController() {
   const [strategy, setStrategy] = useState("cheapest");
   const [rpm, setRpm] = useState("60");
   const [budgetInr, setBudgetInr] = useState("100");
+  const [tokenLimit, setTokenLimit] = useState("100000");
+  const [blockedTopics, setBlockedTopics] = useState("");
   const [revokeTarget, setRevokeTarget] = useState<TomatoApiKey | null>(null);
 
   const reloadTeams = useCallback(async () => {
@@ -138,13 +141,35 @@ export function useTomatoTeamsController() {
       await updateTomatoLimits(selectedTeamId, {
         rpm: Number(rpm),
         budget_inr: Number(budgetInr),
+        token_limit: Number(tokenLimit),
       });
     } catch (error) {
       setErrorMessage(error instanceof Error ? error.message : "Request failed");
     } finally {
       setIsMutating(false);
     }
-  }, [budgetInr, rpm, selectedTeamId]);
+  }, [budgetInr, rpm, selectedTeamId, tokenLimit]);
+
+  const saveGuardrails = useCallback(async () => {
+    if (!selectedTeamId) {
+      return;
+    }
+    setIsMutating(true);
+    try {
+      await updateTomatoGuardrails(selectedTeamId, {
+        blocked_topics: blockedTopics
+          .split(",")
+          .map((item) => item.trim())
+          .filter(Boolean),
+        cache_enabled: true,
+      });
+      setFlashMessage("saved");
+    } catch (error) {
+      setErrorMessage(error instanceof Error ? error.message : "Request failed");
+    } finally {
+      setIsMutating(false);
+    }
+  }, [blockedTopics, selectedTeamId]);
 
   const setTeamStatus = useCallback(
     async (teamId: string, status: string) => {
@@ -180,6 +205,10 @@ export function useTomatoTeamsController() {
     setRpm,
     budgetInr,
     setBudgetInr,
+    tokenLimit,
+    setTokenLimit,
+    blockedTopics,
+    setBlockedTopics,
     revokeTarget,
     setRevokeTarget,
     createTeam,
@@ -187,6 +216,7 @@ export function useTomatoTeamsController() {
     confirmRevoke,
     saveRouting,
     saveLimits,
+    saveGuardrails,
     setTeamStatus,
     reloadTeams,
   };

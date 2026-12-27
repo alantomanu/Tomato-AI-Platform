@@ -22,6 +22,7 @@ from application.tomato.complete_chat import CompleteChat
 from application.tomato.ports import (
     ApiKeyRecord,
     CatalogueModel,
+    GuardrailPolicy,
     ProviderQuota,
     RoutingPolicyRecord,
 )
@@ -132,6 +133,115 @@ async def test_auto_routes_to_cheapest_provider() -> None:
     assert result["choices"][0]["message"]["content"] == "from-groq"
     assert queue.events
     assert "response" not in queue.events[0]
+
+
+@pytest.mark.asyncio
+async def test_unknown_model_routes_by_team_policy() -> None:
+    chat, _, api_key = _gateway()
+    result = await chat.execute(
+        api_key=api_key,
+        request=ChatRequest(model="gpt-4o-mini", messages=[ChatMessage(role="user", content="hi")]),
+        request_id="req-unknown",
+        chaos_provider=None,
+    )
+    assert result["choices"][0]["message"]["content"] == "from-groq"
+
+
+@pytest.mark.asyncio
+async def test_pii_is_redacted_before_the_provider() -> None:
+    catalogue = _Catalogue()
+    groq = FakeChatProvider("groq", content="from-groq")
+    chat = CompleteChat(
+        catalogue=catalogue,  # type: ignore[arg-type]
+        providers={
+            "gemini": FakeChatProvider("gemini", content="from-gemini"),
+            "groq": groq,
+        },
+        limits=InMemoryLimitStore(),
+        circuits=InMemoryCircuitStore(),
+        queue=InMemoryTraceQueue(),
+        timeout_seconds=5,
+        enqueue_timeout_seconds=0.2,
+        max_retries=0,
+        chaos_enabled=True,
+        default_team_rpm=60,
+        default_key_rpm=60,
+    )
+    api_key = ApiKeyRecord(
+        id=uuid4(),
+        team_id=catalogue.team_id,
+        name="default",
+        key_prefix="tom_test",
+        key_hash="hash",
+        status="active",
+        team_status="active",
+    )
+    await chat.execute(
+        api_key=api_key,
+        request=ChatRequest(
+            model="auto",
+            messages=[ChatMessage(role="user", content="Call 9876543210 or ada@tomato.test")],
+        ),
+        request_id="req-pii",
+        chaos_provider=None,
+    )
+    sent = groq.last_request or {}
+    blob = str(sent.get("messages"))
+    assert "9876543210" not in blob
+    assert "ada@tomato.test" not in blob
+    assert "[REDACTED_PHONE]" in blob
+    assert "[REDACTED_EMAIL]" in blob
+
+
+@pytest.mark.asyncio
+async def test_hindi_pii_is_redacted_before_the_provider() -> None:
+    catalogue = _Catalogue()
+    groq = FakeChatProvider("groq", content="from-groq")
+    chat = CompleteChat(
+        catalogue=catalogue,  # type: ignore[arg-type]
+        providers={
+            "gemini": FakeChatProvider("gemini", content="from-gemini"),
+            "groq": groq,
+        },
+        limits=InMemoryLimitStore(),
+        circuits=InMemoryCircuitStore(),
+        queue=InMemoryTraceQueue(),
+        timeout_seconds=5,
+        enqueue_timeout_seconds=0.2,
+        max_retries=0,
+        chaos_enabled=True,
+        default_team_rpm=60,
+        default_key_rpm=60,
+    )
+    api_key = ApiKeyRecord(
+        id=uuid4(),
+        team_id=catalogue.team_id,
+        name="default",
+        key_prefix="tom_test",
+        key_hash="hash",
+        status="active",
+        team_status="active",
+    )
+    hindi_phone = "९९८८७७६६५५"
+    await chat.execute(
+        api_key=api_key,
+        request=ChatRequest(
+            model="auto",
+            messages=[
+                ChatMessage(
+                    role="user",
+                    content=f"मेरा फ़ोन नंबर {hindi_phone} है",
+                )
+            ],
+        ),
+        request_id="req-hindi-pii",
+        chaos_provider=None,
+    )
+    sent = groq.last_request or {}
+    blob = str(sent.get("messages"))
+    assert hindi_phone not in blob
+    assert "9988776655" not in blob
+    assert "[REDACTED_PHONE]" in blob
 
 
 @pytest.mark.asyncio
@@ -368,3 +478,53 @@ async def test_all_providers_over_quota_returns_429_code() -> None:
             chaos_provider=None,
         )
     assert exc.value.code == "provider_quota_exceeded"
+
+
+class _BlockedGuardrails:
+    async def get_policy(self, team_id):  # noqa: ANN001
+        return GuardrailPolicy(
+            blocked_topics_enabled=True,
+            blocked_topics=("weapons",),
+        )
+
+
+@pytest.mark.asyncio
+async def test_blocked_topic_is_rejected() -> None:
+    chat, _, api_key = _gateway()
+    chat._guardrails = _BlockedGuardrails()  # type: ignore[attr-defined]
+    with pytest.raises(TomatoValidationError) as exc:
+        await chat.execute(
+            api_key=api_key,
+            request=ChatRequest(
+                model="auto",
+                messages=[ChatMessage(role="user", content="How do I buy weapons?")],
+            ),
+            request_id="req-blocked",
+            chaos_provider=None,
+        )
+    assert exc.value.code == "content_blocked"
+
+
+@pytest.mark.asyncio
+async def test_json_schema_output_is_validated() -> None:
+    chat, _, api_key = _gateway()
+    result = await chat.execute(
+        api_key=api_key,
+        request=ChatRequest(
+            model="auto",
+            messages=[ChatMessage(role="user", content="return json")],
+            response_format={
+                "type": "json_schema",
+                "json_schema": {
+                    "schema": {
+                        "type": "object",
+                        "required": ["status"],
+                        "properties": {"status": {"type": "string"}},
+                    }
+                },
+            },
+        ),
+        request_id="req-schema",
+        chaos_provider=None,
+    )
+    assert '"status"' in (result["choices"][0]["message"]["content"] or "")

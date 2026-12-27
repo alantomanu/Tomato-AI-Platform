@@ -59,9 +59,13 @@ export function TomatoTracesView() {
         <thead className="bg-surfaceLow text-onSurfaceVariant">
           <tr>
             <th className="px-3 py-2">{t("request_id")}</th>
+            <th className="px-3 py-2">{t("provider")}</th>
             <th className="px-3 py-2">{t("model")}</th>
             <th className="px-3 py-2">{t("status")}</th>
             <th className="px-3 py-2">{t("latency")}</th>
+            <th className="px-3 py-2">{t("tokens")}</th>
+            <th className="px-3 py-2">{t("cost")}</th>
+            <th className="px-3 py-2">{t("cache_hit")}</th>
             <th className="px-3 py-2">{t("fallback")}</th>
           </tr>
         </thead>
@@ -69,9 +73,13 @@ export function TomatoTracesView() {
           {rows.map((row) => (
             <tr key={row.id} className="border-t border-outlineVariant">
               <td className="px-3 py-2 font-mono text-xs">{row.request_id}</td>
+              <td className="px-3 py-2">{row.provider ?? "—"}</td>
               <td className="px-3 py-2">{row.requested_model}</td>
               <td className="px-3 py-2">{row.status}</td>
               <td className="px-3 py-2">{row.latency_ms ?? "—"}</td>
+              <td className="px-3 py-2">{row.tokens ?? 0}</td>
+              <td className="px-3 py-2">{row.cost_inr ?? "0"}</td>
+              <td className="px-3 py-2">{row.cache_hit ? t("yes") : t("no")}</td>
               <td className="px-3 py-2">{row.fallback ? t("yes") : t("no")}</td>
             </tr>
           ))}

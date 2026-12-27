@@ -50,6 +50,10 @@ class BackgroundJobsSettings(BaseServiceConfig):
     observability: ObservabilitySettings = Field(default_factory=ObservabilitySettings)
 
     # Worker-specific settings
+    database_enable_ssl: bool = Field(
+        default=False,
+        description="Require TLS for PostgreSQL. Keep false for local Docker Postgres.",
+    )
     worker_concurrency: int = Field(
         default=1, ge=1, le=10, description="Worker concurrency"
     )

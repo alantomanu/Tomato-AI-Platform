@@ -15,11 +15,14 @@ from infrastructure.adapters.eventing.redis import (
     RedisEventPublisher,
 )
 from py_config import DatabaseSettings
+from py_config.database_url import asyncpg_ssl_context, to_asyncpg_database_url
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 from sqlalchemy.orm import sessionmaker
 
 from worker.config.settings import ServiceSettings
 from worker.consumers.event_dispatcher import EventDispatcher
+from worker.handlers.tomato_eval_handler import TomatoEvalRunHandler
+from worker.handlers.tomato_shadow_handler import TomatoShadowCompareHandler
 from worker.handlers.tomato_trace_handler import TomatoTracePersistenceHandler
 from worker.processors.outbox_processor import OutboxDispatcher, RetryPolicy
 
@@ -40,15 +43,20 @@ class WorkerContainer:
 
 def build_container(settings: ServiceSettings) -> WorkerContainer:
     """Assemble worker dependencies without business logic."""
-    db_pool = DatabaseSettings(url=settings.database_url)
+    database_url = to_asyncpg_database_url(settings.database_url)
+    db_pool = DatabaseSettings(url=database_url)
+    connect_args: dict[str, Any] = {}
+    if settings.database_enable_ssl:
+        connect_args["ssl"] = asyncpg_ssl_context()
     db_engine = create_async_engine(
-        settings.database_url,
+        database_url,
         echo=False,
         pool_pre_ping=True,
         pool_size=db_pool.pool_size,
         max_overflow=db_pool.max_overflow,
         pool_timeout=db_pool.pool_timeout,
         pool_recycle=db_pool.pool_recycle,
+        connect_args=connect_args,
     )
 
     session_factory = sessionmaker(
@@ -67,6 +75,14 @@ def build_container(settings: ServiceSettings) -> WorkerContainer:
     event_dispatcher.register(
         "tomato.gateway.request.completed",
         TomatoTracePersistenceHandler(session_factory),
+    )
+    event_dispatcher.register(
+        "tomato.eval.run.requested",
+        TomatoEvalRunHandler(session_factory),
+    )
+    event_dispatcher.register(
+        "tomato.shadow.compare.requested",
+        TomatoShadowCompareHandler(session_factory),
     )
 
     event_consumer = RedisEventConsumer(

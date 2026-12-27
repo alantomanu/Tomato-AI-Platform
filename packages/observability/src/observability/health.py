@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import ssl
 from abc import ABC, abstractmethod
 from collections.abc import Awaitable, Callable
 from enum import Enum
@@ -14,6 +15,25 @@ from pydantic import BaseModel
 from observability.logger import get_logger
 
 logger = get_logger(__name__)
+
+_ASYNCPG_PREFIX = "postgresql+asyncpg://"
+_SYNC_PREFIXES = (
+    "postgres://",
+    "postgresql://",
+    "postgresql+psycopg://",
+    "postgresql+psycopg2://",
+)
+
+
+def _to_async_engine_url(database_url: str) -> str:
+    """Rewrite hosted Postgres URLs so SQLAlchemy loads asyncpg, not psycopg2."""
+    raw = (database_url or "").strip()
+    if raw.startswith(_ASYNCPG_PREFIX):
+        return raw
+    for prefix in _SYNC_PREFIXES:
+        if raw.startswith(prefix):
+            return _ASYNCPG_PREFIX + raw[len(prefix) :]
+    return raw
 
 
 class HealthStatus(str, Enum):
@@ -121,6 +141,7 @@ class DatabaseCheck(HealthCheck):
         database_url: str,
         name: str = "database",
         timeout_seconds: float = 5.0,
+        enable_ssl: bool = False,
     ) -> None:
         """
         Initialize database check.
@@ -129,9 +150,11 @@ class DatabaseCheck(HealthCheck):
             database_url: Database connection URL
             name: Name of the check
             timeout_seconds: Timeout for the check
+            enable_ssl: Whether to require TLS for the probe connection
         """
         super().__init__(name, timeout_seconds)
         self.database_url = database_url
+        self.enable_ssl = enable_ssl
 
     async def check(self) -> CheckResult:
         """
@@ -144,19 +167,25 @@ class DatabaseCheck(HealthCheck):
             from sqlalchemy import text
             from sqlalchemy.ext.asyncio import create_async_engine
 
-            # Create engine for health check
+            connect_args: dict[str, Any] = {}
+            if self.enable_ssl:
+                ssl_context = ssl.create_default_context()
+                ssl_context.check_hostname = False
+                ssl_context.verify_mode = ssl.CERT_NONE
+                connect_args["ssl"] = ssl_context
+
             engine = create_async_engine(
-                self.database_url,
+                _to_async_engine_url(self.database_url),
                 pool_pre_ping=True,
                 pool_size=1,
                 max_overflow=0,
+                connect_args=connect_args,
             )
-
-            # Try to connect
-            async with engine.connect() as conn:
-                await conn.execute(text("SELECT 1"))
-
-            await engine.dispose()
+            try:
+                async with engine.connect() as conn:
+                    await conn.execute(text("SELECT 1"))
+            finally:
+                await engine.dispose()
 
             return CheckResult(
                 name=self.name,

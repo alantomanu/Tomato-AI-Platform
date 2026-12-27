@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 import time
-from typing import Any, Awaitable, Callable
+from typing import Any
 
-from fastapi import Request, Response
-from starlette.middleware.base import BaseHTTPMiddleware
+from starlette.datastructures import MutableHeaders
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from observability.context import (
     clear_context,
@@ -21,163 +21,125 @@ from observability.logger import get_logger
 logger = get_logger(__name__)
 
 
-class CorrelationMiddleware(BaseHTTPMiddleware):
+def _header_map(scope: Scope) -> dict[str, str]:
+    headers: dict[str, str] = {}
+    for key, value in scope.get("headers") or []:
+        headers[key.decode("latin-1")] = value.decode("latin-1")
+    return headers
+
+
+class CorrelationMiddleware:
     """
     Middleware to handle correlation ID and tracing for all requests.
 
-    This middleware:
-    1. Extracts or generates correlation_id from request headers
-    2. Extracts or generates trace_id and span_id
-    3. Sets these in context for use by loggers
-    4. Adds them to response headers
-    5. Logs request and response
+    Pure ASGI so SSE streams are not buffered by BaseHTTPMiddleware.
     """
 
-    def __init__(self, app: Any, service_name: str = "unknown-service") -> None:
-        """
-        Initialize middleware.
-
-        Args:
-            app: FastAPI application
-            service_name: Name of the service
-        """
-        super().__init__(app)
+    def __init__(self, app: ASGIApp, service_name: str = "unknown-service") -> None:
+        self.app = app
         self.service_name = service_name
 
-    async def dispatch(
-        self, request: Request, call_next: Callable[[Request], Awaitable[Response]]
-    ) -> Response:
-        """
-        Process request and response with correlation tracking.
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
 
-        Args:
-            request: Incoming request
-            call_next: Next middleware or route handler
-
-        Returns:
-            Response with correlation headers
-        """
-        # Clear any existing context
         clear_context()
-
-        # Extract or generate correlation_id
-        correlation_id = request.headers.get("X-Correlation-ID")
-        if not correlation_id:
-            correlation_id = generate_correlation_id()
+        headers = _header_map(scope)
+        correlation_id = headers.get("x-correlation-id") or generate_correlation_id()
         set_correlation_id(correlation_id)
 
-        # Extract or generate trace_id
-        trace_id = request.headers.get("X-Trace-ID")
-        if not trace_id:
-            trace_id = correlation_id  # Use correlation_id as trace_id if not provided
+        trace_id = headers.get("x-trace-id") or correlation_id
         set_trace_id(trace_id)
 
-        # Extract or generate span_id
-        span_id = request.headers.get("X-Span-ID")
-        if not span_id:
-            span_id = generate_correlation_id()  # Generate new span for this request
+        span_id = headers.get("x-span-id") or generate_correlation_id()
         set_span_id(span_id)
 
-        # Extract request_id (can be used for per-request tracking)
-        request_id = request.headers.get("X-Request-ID", correlation_id)
+        request_id = headers.get("x-request-id", correlation_id)
         set_request_id(request_id)
 
-        # Log incoming request
+        method = scope.get("method", "")
+        path = scope.get("path", "")
+        client = scope.get("client")
+        client_host = client[0] if client else None
+        query_string = (scope.get("query_string") or b"").decode("latin-1")
+
         start_time = time.time()
-        logger.info(
+        log_request = logger.debug if path == "/v1/chat/completions" else logger.info
+        log_request(
             "Request received",
             extra={
                 "event_type": "request_received",
-                "method": request.method,
-                "path": request.url.path,
-                "query_params": str(request.query_params),
-                "client_host": request.client.host if request.client else None,
+                "method": method,
+                "path": path,
+                "query_params": query_string,
+                "client_host": client_host,
             },
         )
 
-        # Process request
+        status_code = 500
+
+        async def send_with_correlation(message: Message) -> None:
+            nonlocal status_code
+            if message["type"] == "http.response.start":
+                status_code = int(message["status"])
+                response_headers = MutableHeaders(scope=message)
+                response_headers["X-Correlation-ID"] = correlation_id
+                response_headers["X-Trace-ID"] = trace_id
+                response_headers["X-Span-ID"] = span_id
+                response_headers["X-Request-ID"] = request_id
+            await send(message)
+
         try:
-            response = await call_next(request)
+            await self.app(scope, receive, send_with_correlation)
             duration_sec = time.time() - start_time
             duration_ms = duration_sec * 1000
-
-            # Log response
-            logger.info(
+            log_request(
                 "Request completed",
                 extra={
                     "event_type": "request_completed",
-                    "method": request.method,
-                    "path": request.url.path,
-                    "status_code": response.status_code,
+                    "method": method,
+                    "path": path,
+                    "status_code": status_code,
                     "duration_ms": round(duration_ms, 2),
                 },
             )
-
             try:
                 from observability.metrics import get_metrics_registry
 
                 reg = get_metrics_registry()
-                reg.track_request(
-                    request.url.path,
-                    request.method,
-                    response.status_code,
-                    duration_sec,
-                )
+                reg.track_request(path, method, status_code, duration_sec)
             except RuntimeError:
                 pass
-
-            # Add correlation headers to response
-            response.headers["X-Correlation-ID"] = correlation_id
-            response.headers["X-Trace-ID"] = trace_id
-            response.headers["X-Span-ID"] = span_id
-            response.headers["X-Request-ID"] = request_id
-
-            return response
-
         except Exception as exc:
             duration_sec = time.time() - start_time
             duration_ms = duration_sec * 1000
-
             try:
                 from observability.metrics import get_metrics_registry
 
                 reg = get_metrics_registry()
-                reg.track_request(
-                    request.url.path,
-                    request.method,
-                    500,
-                    duration_sec,
-                )
-                reg.track_error(
-                    request.url.path,
-                    request.method,
-                    type(exc).__name__,
-                )
+                reg.track_request(path, method, 500, duration_sec)
+                reg.track_error(path, method, type(exc).__name__)
             except RuntimeError:
                 pass
-
-            # Log error
             logger.error(
                 "Request failed",
                 extra={
                     "event_type": "request_failed",
-                    "method": request.method,
-                    "path": request.url.path,
+                    "method": method,
+                    "path": path,
                     "error": str(exc),
                     "error_type": type(exc).__name__,
                     "duration_ms": round(duration_ms, 2),
                 },
                 exc_info=True,
             )
-
             raise
-
         finally:
-            # Clear context after request
             clear_context()
 
 
-class RequestLoggingMiddleware(BaseHTTPMiddleware):
+class RequestLoggingMiddleware:
     """
     Middleware to log detailed request/response information.
 
@@ -187,61 +149,26 @@ class RequestLoggingMiddleware(BaseHTTPMiddleware):
 
     def __init__(
         self,
-        app: Any,
+        app: ASGIApp,
         log_request_body: bool = False,
         log_response_body: bool = False,
         max_body_length: int = 1000,
     ) -> None:
-        """
-        Initialize middleware.
-
-        Args:
-            app: FastAPI application
-            log_request_body: Whether to log request body
-            log_response_body: Whether to log response body
-            max_body_length: Maximum body length to log
-        """
-        super().__init__(app)
+        self.app = app
         self.log_request_body = log_request_body
         self.log_response_body = log_response_body
         self.max_body_length = max_body_length
 
-    async def dispatch(
-        self, request: Request, call_next: Callable[[Request], Awaitable[Response]]
-    ) -> Response:
-        """
-        Process request and log details.
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
 
-        Args:
-            request: Incoming request
-            call_next: Next middleware or route handler
-
-        Returns:
-            Response
-        """
-        # Log request details
         extra: dict[str, Any] = {
             "event_type": "request_details",
-            "method": request.method,
-            "path": request.url.path,
-            "headers": dict(request.headers),
+            "method": scope.get("method"),
+            "path": scope.get("path"),
+            "headers": _header_map(scope),
         }
-
-        if self.log_request_body:
-            try:
-                body = await request.body()
-                if len(body) <= self.max_body_length:
-                    extra["request_body"] = body.decode("utf-8")
-                else:
-                    extra["request_body"] = (
-                        f"{body[:self.max_body_length].decode('utf-8')}... (truncated)"
-                    )
-            except Exception:
-                extra["request_body"] = "<unable to decode>"
-
         logger.debug("Request details", extra=extra)
-
-        # Process request
-        response = await call_next(request)
-
-        return response
+        await self.app(scope, receive, send)

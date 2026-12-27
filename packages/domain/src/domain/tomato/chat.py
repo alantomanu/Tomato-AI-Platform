@@ -31,6 +31,8 @@ class ChatRequest:
     temperature: float | None = None
     max_tokens: int | None = None
     response_format: dict[str, Any] | None = None
+    prompt_slug: str | None = None
+    prompt_variables: dict[str, Any] = field(default_factory=dict)
 
 
 def validate_chat_request(request: ChatRequest) -> None:

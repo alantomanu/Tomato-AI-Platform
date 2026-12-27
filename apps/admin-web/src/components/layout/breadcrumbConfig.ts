@@ -4,6 +4,8 @@ export const ROUTE_SEGMENT_LABELS: Record<string, string> = {
   teams: "Teams",
   traces: "Traces",
   usage: "Usage",
+  prompts: "Prompts",
+  evals: "Evals",
 };
 
 function looksLikeOpaqueId(segment: string): boolean {
@@ -33,7 +35,7 @@ export function buildBreadcrumbsFromPath(pathname: string): BreadcrumbItem[] {
     return [{ label: "Dashboard" }];
   }
 
-  if (["applications", "teams", "traces", "usage"].includes(segments[0] ?? "")) {
+  if (["applications", "teams", "traces", "usage", "prompts", "evals"].includes(segments[0] ?? "")) {
     const root = segments[0] ?? "";
     const rootLabel = ROUTE_SEGMENT_LABELS[root] ?? root;
     if (segments.length === 1) {

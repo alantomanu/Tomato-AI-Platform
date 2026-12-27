@@ -43,16 +43,21 @@ pnpm run dev:admin    # http://localhost:3000
 pnpm run dev:refund   # http://localhost:8010
 ```
 
+The worker stays a background process locally. On Render free, deploy it as a **Web Service** with start command `cd apps/worker && uv run python -m worker.main` and health path `/health`. Render injects `PORT`; the worker then serves `GET /health`. Hosted Postgres URLs may be `postgresql://...`; API and worker rewrite them to `postgresql+asyncpg://` at startup.
+
 Gateway contract:
 
 - `POST /v1/chat/completions` with `Authorization: Bearer <tomato_api_key>`
 - `POST /api/eval/team` and `GET /api/eval/providers` when `TOMATO_EVAL_HOOKS=1`
 - Chaos: `X-Tomato-Chaos: fail-provider=gemini` or `groq`
 - Default catalogue models: `gemini-3.5-flash` and `openai/gpt-oss-20b` (`TOMATO_GEMINI_MODEL`, `TOMATO_GROQ_MODEL`)
+- MCP: `POST /mcp` with JSON-RPC `tools/call` for `top_spending_team`, `spend_by_team`, and `gateway_health`
 
 The API serves live completions even if the worker is stopped. Start the worker so traces and usage appear on the dashboard.
 
 `apps/api/.env` and `apps/admin-web/.env` share the same bootstrap client id/secret so the admin BFF can call the API.
+
+Copy `apps/refund-api/.env.example` to `apps/refund-api/.env` and set `TOMATO_API_KEY` to a team key from the dashboard or `POST /api/eval/team`. The refund agent listens on http://localhost:8010.
 
 ## Build
 

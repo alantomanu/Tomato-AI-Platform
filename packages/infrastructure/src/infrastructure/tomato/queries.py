@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
 from uuid import UUID, uuid4
@@ -12,6 +12,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from infrastructure.database.tomato_models import (
+    BlockedTopic,
     ModelPricing,
     Provider,
     ProviderModel,
@@ -97,9 +98,21 @@ class SqlAlchemyEvalRepository:
                     id=uuid4(),
                     team_id=team_id,
                     is_blocked_topics_enabled=True,
+                    is_json_validation_enabled=True,
+                    is_repair_retry_enabled=True,
                     configuration={"blocked_topics": blocked_topics},
                 )
             )
+            for topic in blocked_topics:
+                self._session.add(
+                    BlockedTopic(
+                        id=uuid4(),
+                        team_id=team_id,
+                        topic=str(topic),
+                        rule_type="keyword",
+                        status="active",
+                    )
+                )
         await self._session.flush()
 
     async def list_active_provider_slugs(self) -> list[str]:
@@ -136,6 +149,22 @@ class SqlAlchemyDashboardRepository:
             )
         ).all()
         values = [int(item) for item in latencies if item is not None]
+        cache_hits = int(
+            await self._session.scalar(
+                select(func.count()).select_from(RequestTrace).where(RequestTrace.is_cache_hit.is_(True))
+            )
+            or 0
+        )
+        spend_rows = (
+            await self._session.execute(
+                select(
+                    UsageRecord.team_id,
+                    func.coalesce(func.sum(UsageRecord.total_cost_inr), 0),
+                    func.coalesce(func.sum(UsageRecord.total_tokens), 0),
+                ).group_by(UsageRecord.team_id)
+            )
+        ).all()
+        teams = {row.id: row for row in (await self._session.scalars(select(Team))).all()}
         return {
             "request_count": request_count,
             "error_count": error_count,
@@ -145,6 +174,17 @@ class SqlAlchemyDashboardRepository:
             "error_rate": (error_count / request_count) if request_count else 0,
             "p50_latency_ms": _percentile(values, 50),
             "p95_latency_ms": _percentile(values, 95),
+            "cache_hits": cache_hits,
+            "cache_hit_rate": (cache_hits / request_count) if request_count else 0,
+            "spend_by_team": [
+                {
+                    "team_id": str(team_id),
+                    "team_name": teams[team_id].name if team_id in teams else str(team_id),
+                    "spend_inr": str(amount or 0),
+                    "total_tokens": int(token_total or 0),
+                }
+                for team_id, amount, token_total in spend_rows
+            ],
         }
 
     async def list_providers(self) -> list[dict[str, Any]]:
@@ -285,25 +325,89 @@ class SqlAlchemyDashboardRepository:
             "configuration_source": existing.configuration_source,
         }
 
-    async def list_traces(self, limit: int = 50) -> list[dict[str, Any]]:
-        rows = (
+    async def list_traces(self, limit: int = 100, request_id: str | None = None) -> list[dict[str, Any]]:
+        stmt = select(RequestTrace).order_by(RequestTrace.created_at.desc()).limit(limit)
+        if request_id:
+            stmt = select(RequestTrace).where(RequestTrace.request_id == request_id).limit(1)
+        rows = (await self._session.scalars(stmt)).all()
+        if not rows:
+            return []
+        trace_ids = [row.id for row in rows]
+        from infrastructure.database.tomato_models import ProviderAttempt
+
+        attempts = (
             await self._session.scalars(
-                select(RequestTrace).order_by(RequestTrace.created_at.desc()).limit(limit)
+                select(ProviderAttempt).where(ProviderAttempt.trace_id.in_(trace_ids))
             )
         ).all()
+        usage_rows = (
+            await self._session.scalars(select(UsageRecord).where(UsageRecord.trace_id.in_(trace_ids)))
+        ).all()
+        providers = {row.id: row for row in (await self._session.scalars(select(Provider))).all()}
+        models = {row.id: row for row in (await self._session.scalars(select(ProviderModel))).all()}
+        usage_by_trace = {row.trace_id: row for row in usage_rows}
+        success_attempt = {}
+        for attempt in attempts:
+            if attempt.status == "success":
+                success_attempt[attempt.trace_id] = attempt
+        result = []
+        for row in rows:
+            usage = usage_by_trace.get(row.id)
+            attempt = success_attempt.get(row.id)
+            model = models.get(row.selected_model_id) if row.selected_model_id else None
+            provider = providers.get(attempt.provider_id) if attempt is not None else None
+            if provider is None and model is not None:
+                provider = providers.get(model.provider_id)
+            result.append(
+                {
+                    "id": str(row.id),
+                    "request_id": row.request_id,
+                    "team_id": str(row.team_id),
+                    "requested_model": row.requested_model,
+                    "provider": provider.slug if provider is not None else None,
+                    "model": model.model_name if model is not None else row.requested_model,
+                    "status": row.request_status,
+                    "latency_ms": row.total_latency_ms,
+                    "fallback": row.is_fallback_used,
+                    "cache_hit": row.is_cache_hit,
+                    "streaming": row.is_streaming,
+                    "tokens": usage.total_tokens if usage is not None else 0,
+                    "cost_inr": str(usage.total_cost_inr or 0) if usage is not None else "0",
+                    "created_at": row.created_at.isoformat() if row.created_at else None,
+                }
+            )
+        return result
+
+    async def spend_by_team_between(self, start: datetime, end: datetime) -> list[dict[str, Any]]:
+        spend_total = func.coalesce(func.sum(UsageRecord.total_cost_inr), 0)
+        spend_rows = (
+            await self._session.execute(
+                select(
+                    UsageRecord.team_id,
+                    spend_total,
+                    func.coalesce(func.sum(UsageRecord.total_tokens), 0),
+                )
+                .where(UsageRecord.created_at >= start, UsageRecord.created_at < end)
+                .group_by(UsageRecord.team_id)
+                .order_by(spend_total.desc())
+                .limit(100)
+            )
+        ).all()
+        team_ids = [team_id for team_id, _, _ in spend_rows]
+        teams = {}
+        if team_ids:
+            teams = {
+                row.id: row
+                for row in (await self._session.scalars(select(Team).where(Team.id.in_(team_ids)))).all()
+            }
         return [
             {
-                "id": str(row.id),
-                "request_id": row.request_id,
-                "team_id": str(row.team_id),
-                "requested_model": row.requested_model,
-                "status": row.request_status,
-                "latency_ms": row.total_latency_ms,
-                "fallback": row.is_fallback_used,
-                "streaming": row.is_streaming,
-                "created_at": row.created_at.isoformat() if row.created_at else None,
+                "team_id": str(team_id),
+                "team_name": teams[team_id].name if team_id in teams else str(team_id),
+                "spend_inr": str(amount or 0),
+                "total_tokens": int(token_total or 0),
             }
-            for row in rows
+            for team_id, amount, token_total in spend_rows
         ]
 
     async def list_usage(self, limit: int = 50) -> list[dict[str, Any]]:

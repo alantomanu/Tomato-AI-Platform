@@ -9,6 +9,8 @@ from typing import Any
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from py_config.database_url import to_asyncpg_database_url
+
 logger = logging.getLogger(__name__)
 
 
@@ -73,6 +75,12 @@ class BaseServiceConfig(BaseSettings):
         canonical = aliases.get(normalized, normalized)
         Environment.from_string(canonical)
         return canonical
+
+    @field_validator("database_url")
+    @classmethod
+    def normalize_database_url(cls, v: str) -> str:
+        """Accept hosted Postgres URLs and force the asyncpg SQLAlchemy driver."""
+        return to_asyncpg_database_url(v)
 
     def is_production(self) -> bool:
         """Check if running in production environment."""

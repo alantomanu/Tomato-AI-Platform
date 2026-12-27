@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from decimal import Decimal
 from uuid import UUID
 
@@ -19,7 +20,8 @@ class TomatoDashboard:
         self._dashboard = dashboard
 
     async def overview(self) -> dict:
-        return await self._dashboard.overview()
+        overview = await self._dashboard.overview()
+        return overview
 
     async def providers(self) -> dict:
         return {"providers": await self._dashboard.list_providers()}
@@ -52,11 +54,14 @@ class TomatoDashboard:
             raise TomatoValidationError("provider or model not found", code="not_found")
         return updated
 
-    async def traces(self) -> dict:
-        return {"traces": await self._dashboard.list_traces()}
+    async def traces(self, request_id: str | None = None) -> dict:
+        return {"traces": await self._dashboard.list_traces(request_id=request_id)}
 
     async def usage(self) -> dict:
         return {"usage": await self._dashboard.list_usage()}
+
+    async def spend_by_team(self, start: datetime, end: datetime) -> list[dict]:
+        return await self._dashboard.spend_by_team_between(start, end)
 
     async def set_provider_status(self, slug: str, status: str) -> dict:
         if status not in _PROVIDER_STATUSES:

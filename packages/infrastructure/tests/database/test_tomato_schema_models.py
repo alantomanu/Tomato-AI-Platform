@@ -20,7 +20,7 @@ def test_tomato_tables_are_registered_on_metadata() -> None:
     registered = set(Base.metadata.tables)
     missing = [name for name in TOMATO_TABLE_NAMES if name not in registered]
     assert missing == []
-    assert len(TOMATO_TABLE_NAMES) == 24
+    assert len(TOMATO_TABLE_NAMES) == 25
 
 
 def test_api_keys_store_hash_not_raw_secret() -> None:

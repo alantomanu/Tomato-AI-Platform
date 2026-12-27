@@ -134,6 +134,9 @@ def redact_dict(
                 )
                 for item in value
             ]
+        # Always strip credentials from connection URLs in logged config.
+        elif isinstance(value, str) and "://" in value and "@" in value:
+            redacted[key] = redact_url(value)
         # Optionally redact values that look like secrets
         elif redact_values and isinstance(value, str):
             redacted[key] = redact_value_if_secret(value)

@@ -236,8 +236,11 @@ async def update_model(
 
 
 @router.get("/traces")
-async def list_traces(dashboard: Annotated[TomatoDashboard, Depends(get_dashboard)]) -> dict:
-    return await dashboard.traces()
+async def list_traces(
+    dashboard: Annotated[TomatoDashboard, Depends(get_dashboard)],
+    request_id: str | None = None,
+) -> dict:
+    return await dashboard.traces(request_id=request_id)
 
 
 @router.get("/usage")

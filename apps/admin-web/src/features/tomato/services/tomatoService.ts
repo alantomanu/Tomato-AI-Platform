@@ -1,7 +1,10 @@
 import { readOperatorFacingApiError } from "@fsdp/web-config";
 import type {
   TomatoApiKey,
+  TomatoEvalRun,
   TomatoOverview,
+  TomatoPrompt,
+  TomatoShadowReport,
   TomatoTeam,
   TomatoTrace,
   TomatoUsageRow,
@@ -120,7 +123,7 @@ export async function updateTomatoRouting(teamId: string, strategy: string): Pro
 
 export async function updateTomatoLimits(
   teamId: string,
-  limits: { rpm?: number; budget_inr?: number },
+  limits: { rpm?: number; budget_inr?: number; token_limit?: number },
 ): Promise<void> {
   const response = await fetch(
     await tomatoUrl(`/teams/${encodeURIComponent(teamId)}/limits`),
@@ -154,4 +157,135 @@ export async function fetchTomatoUsage(): Promise<TomatoUsageRow[]> {
   });
   const data = await readJson<{ usage?: TomatoUsageRow[] }>(response);
   return Array.isArray(data.usage) ? data.usage : [];
+}
+
+export async function fetchTomatoPrompts(): Promise<TomatoPrompt[]> {
+  const response = await fetch(await tomatoUrl("/prompts"), {
+    method: "GET",
+    credentials: "include",
+    headers: { Accept: "application/json" },
+    cache: "no-store",
+  });
+  const data = await readJson<{ prompts?: TomatoPrompt[] }>(response);
+  return Array.isArray(data.prompts) ? data.prompts : [];
+}
+
+export async function createTomatoPrompt(input: {
+  team_id: string;
+  name: string;
+  slug: string;
+}): Promise<TomatoPrompt> {
+  const response = await fetch(await tomatoUrl("/prompts"), {
+    method: "POST",
+    credentials: "include",
+    headers: { Accept: "application/json", "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+  return readJson<TomatoPrompt>(response);
+}
+
+export async function addTomatoPromptVersion(
+  promptId: string,
+  body: { system_prompt?: string; user_template?: string },
+): Promise<{ id: string; version_number: number }> {
+  const response = await fetch(
+    await tomatoUrl(`/prompts/${encodeURIComponent(promptId)}/versions`),
+    {
+      method: "POST",
+      credentials: "include",
+      headers: { Accept: "application/json", "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    },
+  );
+  return readJson<{ id: string; version_number: number }>(response);
+}
+
+export async function promoteTomatoPrompt(promptId: string, versionId: string): Promise<void> {
+  const response = await fetch(
+    await tomatoUrl(`/prompts/${encodeURIComponent(promptId)}/promote`),
+    {
+      method: "POST",
+      credentials: "include",
+      headers: { Accept: "application/json", "Content-Type": "application/json" },
+      body: JSON.stringify({ version_id: versionId }),
+    },
+  );
+  await readJson<unknown>(response);
+}
+
+export async function fetchTomatoEvalRun(runId: string): Promise<TomatoEvalRun & { comparison?: unknown[] }> {
+  const response = await fetch(await tomatoUrl(`/eval-runs/${encodeURIComponent(runId)}`), {
+    method: "GET",
+    credentials: "include",
+    headers: { Accept: "application/json" },
+    cache: "no-store",
+  });
+  return readJson<TomatoEvalRun & { comparison?: unknown[] }>(response);
+}
+
+export async function fetchTomatoEvalRuns(): Promise<TomatoEvalRun[]> {
+  const response = await fetch(await tomatoUrl("/eval-runs"), {
+    method: "GET",
+    credentials: "include",
+    headers: { Accept: "application/json" },
+    cache: "no-store",
+  });
+  const data = await readJson<{ runs?: TomatoEvalRun[] }>(response);
+  return Array.isArray(data.runs) ? data.runs : [];
+}
+
+export async function createTomatoDataset(input: {
+  team_id: string;
+  name: string;
+  cases: Array<{ input: string; expected_output: { content: string } }>;
+}): Promise<{ id: string }> {
+  const response = await fetch(await tomatoUrl("/eval-datasets"), {
+    method: "POST",
+    credentials: "include",
+    headers: { Accept: "application/json", "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+  return readJson<{ id: string }>(response);
+}
+
+export async function startTomatoEvalRun(input: {
+  team_id: string;
+  dataset_id: string;
+  name: string;
+  prompt_version_ids: string[];
+  model_names: string[];
+}): Promise<TomatoEvalRun> {
+  const response = await fetch(await tomatoUrl("/eval-runs"), {
+    method: "POST",
+    credentials: "include",
+    headers: { Accept: "application/json", "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+  return readJson<TomatoEvalRun>(response);
+}
+
+export async function fetchTomatoShadowReport(): Promise<TomatoShadowReport> {
+  const response = await fetch(await tomatoUrl("/shadow-report"), {
+    method: "GET",
+    credentials: "include",
+    headers: { Accept: "application/json" },
+    cache: "no-store",
+  });
+  return readJson<TomatoShadowReport>(response);
+}
+
+export async function updateTomatoGuardrails(
+  teamId: string,
+  body: { blocked_topics: string[]; cache_enabled?: boolean },
+): Promise<void> {
+  const response = await fetch(
+    await tomatoUrl(`/teams/${encodeURIComponent(teamId)}/guardrails`),
+    {
+      method: "PUT",
+      credentials: "include",
+      headers: { Accept: "application/json", "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    },
+  );
+  await readJson<unknown>(response);
 }

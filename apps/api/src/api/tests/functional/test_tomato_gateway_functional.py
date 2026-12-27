@@ -139,3 +139,30 @@ def test_eval_team_key_can_complete_chat(
         limits = client.get("/api/v1/tomato/provider-limits")
         assert limits.status_code == 200, limits.text
         assert "provider_limits" in limits.json()
+        initialized = client.post(
+            "/mcp",
+            json={
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "initialize",
+                "params": {"protocolVersion": "2024-11-05", "capabilities": {}, "clientInfo": {"name": "test"}},
+            },
+        )
+        assert initialized.status_code == 200, initialized.text
+        assert initialized.json()["result"]["serverInfo"]["name"] == "tomato-ai-platform"
+        listed = client.post("/mcp", json={"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
+        names = {tool["name"] for tool in listed.json()["result"]["tools"]}
+        assert {"top_spending_team", "spend_by_team", "gateway_health"} <= names
+        called = client.post(
+            "/mcp",
+            json={
+                "jsonrpc": "2.0",
+                "id": 3,
+                "method": "tools/call",
+                "params": {"name": "top_spending_team", "arguments": {"date": "yesterday"}},
+            },
+        )
+        assert called.status_code == 200, called.text
+        payload = called.json()["result"]
+        assert payload["isError"] is False
+        assert "answer" in payload["structuredContent"]

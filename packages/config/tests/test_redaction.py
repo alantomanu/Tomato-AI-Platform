@@ -92,6 +92,16 @@ class TestRedactValueIfSecret:
 class TestRedactDict:
     """Tests for redact_dict function."""
 
+    def test_redact_database_url_credentials_without_value_scan(self):
+        """Connection URLs in config dumps must not leak passwords."""
+        data = {
+            "database_url": "postgresql://tomato_user:live-password@localhost:5432/tomato_db",
+            "redis_url": "redis://localhost:6379",
+        }
+        result = redact_dict(data)
+        assert "live-password" not in result["database_url"]
+        assert result["redis_url"] == "redis://localhost:6379"
+
     def test_redact_password_field(self):
         """Test that password fields are redacted."""
         data = {"username": "user", "password": "secret123"}

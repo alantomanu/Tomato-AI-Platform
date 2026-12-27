@@ -13,14 +13,19 @@ import logging
 import time
 from abc import ABC, abstractmethod
 from collections import defaultdict
-from collections.abc import Awaitable, Callable
 
-from fastapi import Request, Response, status
 from fastapi.responses import JSONResponse
-from starlette.middleware.base import BaseHTTPMiddleware
-from starlette.types import ASGIApp
+from starlette.datastructures import MutableHeaders
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from api.security.config import RateLimitSettings
+
+
+def _header_map(scope: Scope) -> dict[str, str]:
+    headers: dict[str, str] = {}
+    for key, value in scope.get("headers") or []:
+        headers[key.decode("latin-1")] = value.decode("latin-1")
+    return headers
 
 logger = logging.getLogger(__name__)
 
@@ -173,11 +178,11 @@ class RedisRateLimitBackend(RateLimitBackend):
             await self._redis.close()
 
 
-class EnhancedRateLimitMiddleware(BaseHTTPMiddleware):
+class EnhancedRateLimitMiddleware:
     """Enhanced rate limiting middleware with configurable per-endpoint limits."""
 
     def __init__(self, app: ASGIApp, settings: RateLimitSettings):
-        super().__init__(app)
+        self.app = app
         self.settings = settings
 
         # Initialize backend
@@ -197,25 +202,22 @@ class EnhancedRateLimitMiddleware(BaseHTTPMiddleware):
             "/api/v1/auth/oauth/ephemeral": (120, 3600),
             "/api/v1/auth/oauth/ephemeral/revoke": (120, 3600),
             "/api/v1/auth/oauth/ephemeral/me": (120, 3600),
+            # Gateway traffic is already bounded by per-team RPM and budgets.
+            "/v1/chat/completions": (10_000, 60),
             # Default for other endpoints
             "default": (settings.default_requests_per_minute, 60),
         }
 
-    def _get_client_identifier(self, request: Request) -> str:
+    def _get_client_identifier(self, scope: Scope) -> str:
         """Get unique identifier for the client.
 
         Uses IP address and can be extended to use API keys, user IDs, etc.
         """
-        # Try X-Forwarded-For first (for proxied requests)
-        forwarded_for = request.headers.get("X-Forwarded-For")
+        forwarded_for = _header_map(scope).get("x-forwarded-for")
         if forwarded_for:
-            # Take the first IP in the chain
-            client_ip = forwarded_for.split(",")[0].strip()
-        else:
-            # Fall back to direct client IP
-            client_ip = request.client.host if request.client else "unknown"
-
-        return client_ip
+            return forwarded_for.split(",")[0].strip()
+        client = scope.get("client")
+        return client[0] if client else "unknown"
 
     @staticmethod
     def _normalize_path_for_rate_limit(path: str) -> str:
@@ -241,49 +243,45 @@ class EnhancedRateLimitMiddleware(BaseHTTPMiddleware):
         # Return default
         return self.endpoint_limits["default"]
 
-    async def dispatch(
-        self, request: Request, call_next: Callable[[Request], Awaitable[Response]]
-    ) -> Response:
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         """Apply rate limiting to requests."""
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
         if not self.settings.enabled:
-            return await call_next(request)
+            await self.app(scope, receive, send)
+            return
 
-        # Skip rate limiting for health / readiness / metrics (probes and scrapers)
-        if request.url.path in ["/health", "/ready", "/ping", "/metrics", "/"]:
-            return await call_next(request)
+        path = scope.get("path", "")
+        if path in ["/health", "/ready", "/ping", "/metrics", "/"]:
+            await self.app(scope, receive, send)
+            return
 
-        # Get client identifier and rate limit config
-        client_id = self._get_client_identifier(request)
-        path = request.url.path
+        client_id = self._get_client_identifier(scope)
         limit, window_seconds = self._get_rate_limit_for_path(path)
 
-        # Collapse invitation token in the limiter key so one IP shares one bucket for
-        # public invitation lookups (avoids per-token Redis keys and matches abuse shape).
         if path.startswith("/api/v1/auth/invitation/"):
             path_key = "/api/v1/auth/invitation/:token"
         else:
             path_key = self._normalize_path_for_rate_limit(path)
 
         rate_limit_key = f"rate_limit:{client_id}:{path_key}"
-
-        # Check rate limit
         is_limited, metadata = await self.backend.is_rate_limited(
             rate_limit_key, limit, window_seconds
         )
 
         if is_limited:
             logger.warning(
-                f"Rate limit exceeded for {client_id} on {request.url.path}",
+                f"Rate limit exceeded for {client_id} on {path}",
                 extra={
                     "client_id": client_id,
-                    "path": request.url.path,
+                    "path": path,
                     "limit": limit,
                     "window": window_seconds,
                 },
             )
-
-            return JSONResponse(
-                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            response = JSONResponse(
+                status_code=429,
                 content={
                     "error": "Rate limit exceeded",
                     "code": "rate_limit_exceeded",
@@ -296,13 +294,15 @@ class EnhancedRateLimitMiddleware(BaseHTTPMiddleware):
                     "Retry-After": str(metadata["reset"] - int(time.time())),
                 },
             )
+            await response(scope, receive, send)
+            return
 
-        # Process request
-        response = await call_next(request)
+        async def send_with_rate_headers(message: Message) -> None:
+            if message["type"] == "http.response.start":
+                headers = MutableHeaders(scope=message)
+                headers["X-RateLimit-Limit"] = str(limit)
+                headers["X-RateLimit-Remaining"] = str(metadata["remaining"])
+                headers["X-RateLimit-Reset"] = str(metadata["reset"])
+            await send(message)
 
-        # Add rate limit headers to response
-        response.headers["X-RateLimit-Limit"] = str(limit)
-        response.headers["X-RateLimit-Remaining"] = str(metadata["remaining"])
-        response.headers["X-RateLimit-Reset"] = str(metadata["reset"])
-
-        return response
+        await self.app(scope, receive, send_with_rate_headers)

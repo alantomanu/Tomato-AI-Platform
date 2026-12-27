@@ -10,6 +10,7 @@ Implements:
 import logging
 from typing import Any
 
+from py_config.database_url import asyncpg_ssl_context, to_asyncpg_database_url
 from sqlalchemy import event
 from sqlalchemy.engine import Engine
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
@@ -46,20 +47,11 @@ def create_secure_engine(
         Configured AsyncEngine instance
     """
     connect_args: dict[str, Any] = {}
+    database_url = to_asyncpg_database_url(database_url)
 
-    # Configure SSL/TLS for PostgreSQL
+    # asyncpg uses connect_args ssl, not libpq sslmode query params.
     if enable_ssl and "postgresql" in database_url:
-        if "?" in database_url:
-            # SSL parameters already in URL
-            if "sslmode=" not in database_url:
-                database_url += f"&sslmode={ssl_mode}"
-        else:
-            database_url += f"?sslmode={ssl_mode}"
-
-        # Additional SSL parameters for asyncpg
-        if "asyncpg" in database_url:
-            connect_args["ssl"] = ssl_mode
-
+        connect_args["ssl"] = asyncpg_ssl_context()
         logger.info(f"Database SSL/TLS enabled with mode: {ssl_mode}")
     else:
         if enable_ssl:

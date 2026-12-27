@@ -10,10 +10,10 @@ from application.tomato.ports import ProviderError
 from domain.tomato.errors import TomatoAuthenticationError, TomatoValidationError
 from fastapi import APIRouter, Depends, Header, Request
 from fastapi.responses import JSONResponse, StreamingResponse
+from observability.context import get_request_id
 
 from api.tomato.settings import TomatoRuntimeSettings
 from api.wiring.tomato_dependencies import (
-    SessionDep,
     TomatoSettingsDep,
     authenticate_gateway_key,
     get_complete_chat,
@@ -34,7 +34,6 @@ def _openai_error(status: int, message: str, code: str) -> JSONResponse:
 @router.post("/v1/chat/completions", response_model=None)
 async def chat_completions(
     request: Request,
-    session: SessionDep,
     settings: TomatoSettingsDep,
     gateway: Annotated[CompleteChat, Depends(get_complete_chat)],
     authorization: str | None = Header(default=None),
@@ -42,10 +41,10 @@ async def chat_completions(
     x_request_id: str | None = Header(default=None, alias="X-Request-ID"),
 ) -> JSONResponse | StreamingResponse:
     try:
-        api_key = await authenticate_gateway_key(session, settings, authorization)
+        api_key = await authenticate_gateway_key(settings, authorization)
         payload = await request.json()
         chat_request = chat_request_from_payload(payload)
-        request_id = (x_request_id or "").strip() or str(uuid.uuid4())
+        request_id = (x_request_id or "").strip() or (get_request_id() or "").strip() or str(uuid.uuid4())
         chaos_provider = _parse_chaos(x_tomato_chaos, settings)
         if chat_request.stream:
             frames = gateway.stream(
@@ -83,6 +82,8 @@ async def chat_completions(
         status = (
             429
             if exc.code in {"rate_limit_exceeded", "budget_exceeded", "provider_quota_exceeded"}
+            else 403
+            if exc.code == "content_blocked"
             else 400
         )
         return _openai_error(status, str(exc), exc.code or "invalid_request")

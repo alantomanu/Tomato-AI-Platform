@@ -885,6 +885,7 @@ class UsageRecord(Base):
             ondelete="RESTRICT",
         ),
         Index("ix_usage_records_team_id_created_at", "team_id", "created_at"),
+        Index("ix_usage_records_created_at", "created_at"),
         Index("ix_usage_records_model_id_created_at", "model_id", "created_at"),
         Index("ix_usage_records_trace_id", "trace_id"),
         Index("ix_usage_records_model_pricing_id", "model_pricing_id"),
@@ -1061,6 +1062,39 @@ class ProviderResilienceConfig(Base):
     updated_at: Mapped[datetime] = mapped_column(_TS, nullable=False, server_default=text("now()"))
 
 
+class ShadowComparison(Base):
+    __tablename__ = "shadow_comparisons"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('queued', 'completed', 'failed')",
+            name="ck_shadow_comparisons_status",
+        ),
+        ForeignKeyConstraint(
+            ["team_id"], ["teams.id"], name="fk_shadow_comparisons_teams", ondelete="RESTRICT"
+        ),
+        Index("ix_shadow_comparisons_team_id_created_at", "team_id", "created_at"),
+        Index("ix_shadow_comparisons_request_id", "request_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        _UUID, primary_key=True, default=uuid.uuid4, server_default=text("gen_random_uuid()")
+    )
+    team_id: Mapped[uuid.UUID] = mapped_column(_UUID, nullable=False)
+    request_id: Mapped[str] = mapped_column(Text, nullable=False)
+    live_model: Mapped[str] = mapped_column(Text, nullable=False)
+    candidate_model: Mapped[str] = mapped_column(Text, nullable=False)
+    live_latency_ms: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    candidate_latency_ms: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    live_cost_inr: Mapped[Decimal | None] = mapped_column(Numeric(18, 8), nullable=True)
+    candidate_cost_inr: Mapped[Decimal | None] = mapped_column(Numeric(18, 8), nullable=True)
+    outputs_match: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    status: Mapped[str] = mapped_column(Text, nullable=False, server_default=text("'queued'"))
+    record_metadata: Mapped[dict] = mapped_column(
+        "metadata", JSONB, nullable=False, server_default=_EMPTY_JSON
+    )
+    created_at: Mapped[datetime] = mapped_column(_TS, nullable=False, server_default=text("now()"))
+
+
 TOMATO_TABLE_NAMES = (
     "teams",
     "api_keys",
@@ -1086,4 +1120,5 @@ TOMATO_TABLE_NAMES = (
     "semantic_cache",
     "audit_logs",
     "provider_resilience_configs",
+    "shadow_comparisons",
 )

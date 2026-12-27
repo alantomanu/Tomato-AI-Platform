@@ -19,13 +19,23 @@ class FakeChatProvider:
         self.fail = fail
         self.content = content
         self.calls = 0
+        self.last_request: dict[str, Any] | None = None
 
     async def complete(
         self, *, model: str, request: dict[str, Any], timeout_seconds: float
     ) -> ProviderChatResult:
         self.calls += 1
+        self.last_request = request
         if self.fail:
             raise ProviderError("unavailable", f"{self.slug} unavailable", http_status=503, retryable=True)
+        if request.get("response_format"):
+            return ProviderChatResult(
+                content='{"status":"ok"}',
+                finish_reason="stop",
+                input_tokens=10,
+                output_tokens=6,
+                raw_model=model,
+            )
         tool_calls = []
         if request.get("tools"):
             tool_calls = [
@@ -294,6 +304,8 @@ def _to_gemini_payload(request: dict[str, Any]) -> dict[str, Any]:
         )
     if declarations:
         payload["tools"] = [{"functionDeclarations": declarations}]
+    if request.get("response_format"):
+        payload["generationConfig"] = {"responseMimeType": "application/json"}
     return payload
 
 

@@ -43,6 +43,8 @@ def _alembic_sync_database_url() -> str:
         return raw.replace("+asyncpg", "+psycopg", 1)
     if raw.startswith("postgresql://") and "+" not in raw.split("://", 1)[0]:
         return raw.replace("postgresql://", "postgresql+psycopg://", 1)
+    if raw.startswith("postgres://") and "+" not in raw.split("://", 1)[0]:
+        return raw.replace("postgres://", "postgresql+psycopg://", 1)
     return raw
 
 

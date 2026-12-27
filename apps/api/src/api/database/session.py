@@ -45,7 +45,7 @@ def create_engine() -> AsyncEngine:
         pool_pre_ping=True,
         pool_recycle=db_pool.pool_recycle,
         pool_timeout=db_pool.pool_timeout,
-        echo=settings.is_development(),
+        echo=db_pool.echo,
     )
 
     logger.info(

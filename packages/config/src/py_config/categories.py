@@ -17,6 +17,8 @@ from typing import Literal
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from py_config.database_url import to_asyncpg_database_url
+
 
 class LogLevel(str, Enum):
     """Supported log levels."""
@@ -53,12 +55,8 @@ class DatabaseSettings(BaseSettings):
     @field_validator("url")
     @classmethod
     def validate_postgres_url(cls, v: str) -> str:
-        """Validate PostgreSQL URL format."""
-        if not v.startswith(("postgresql://", "postgresql+asyncpg://")):
-            raise ValueError(
-                "database_url must start with postgresql:// or postgresql+asyncpg://"
-            )
-        return v
+        """Accept hosted Postgres URLs and force the asyncpg SQLAlchemy driver."""
+        return to_asyncpg_database_url(v)
 
 
 class MessagingSettings(BaseSettings):

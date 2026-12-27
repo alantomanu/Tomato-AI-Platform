@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import uuid
 from pathlib import Path
 
@@ -14,6 +15,7 @@ from refund_api.agent import run_turn
 
 _ROOT = Path(__file__).resolve().parents[2]
 load_dotenv(_ROOT / ".env", override=False)
+logger = logging.getLogger("refund_api")
 
 app = FastAPI(title="Tomato Refund Agent", version="0.1.0")
 
@@ -34,6 +36,7 @@ async def chat(body: ChatBody) -> dict[str, str]:
     try:
         result = await run_turn(session_id, body.message)
     except Exception as exc:
+        logger.exception("Refund turn failed: %s", type(exc).__name__)
         raise HTTPException(status_code=502, detail="Refund agent could not complete the turn") from exc
     return {
         "session_id": str(result["session_id"]),
