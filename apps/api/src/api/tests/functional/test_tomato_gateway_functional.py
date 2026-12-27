@@ -136,9 +136,26 @@ def test_eval_team_key_can_complete_chat(
         assert payload
         assert "quality_rank" in payload[0]
         assert "input_price_per_million" in payload[0]
+        names = {row["model_name"] for row in payload}
+        assert "gemini-3.5-flash-lite" in names
+        assert "openai/gpt-oss-120b" in names
+        assert "gemini-embedding-2" in names
+        assert "gemini-2.0-flash" not in names
+        assert "llama-3.3-70b-versatile" not in names
+        embedding = next(row for row in payload if row["model_name"] == "gemini-embedding-2")
+        assert embedding["is_embeddings_supported"] is True
         limits = client.get("/api/v1/tomato/provider-limits")
         assert limits.status_code == 200, limits.text
-        assert "provider_limits" in limits.json()
+        limit_rows = limits.json()["provider_limits"]
+        assert limit_rows
+        lite = next(
+            row
+            for row in limit_rows
+            if row["model_name"] == "gemini-3.5-flash-lite"
+        )
+        assert lite["requests_per_minute"] == 15
+        assert lite["requests_per_day"] == 500
+        assert lite["tokens_per_minute"] == 250000
         initialized = client.post(
             "/mcp",
             json={

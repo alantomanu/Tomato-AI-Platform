@@ -29,7 +29,8 @@ from application.tomato.ports import (
 
 
 class _Catalogue:
-    def __init__(self) -> None:
+    def __init__(self, strategy: str = "cheapest") -> None:
+        self.strategy = strategy
         self.gemini = CatalogueModel(
             model_id=uuid4(),
             provider_id=uuid4(),
@@ -79,7 +80,7 @@ class _Catalogue:
         return RoutingPolicyRecord(
             id=uuid4(),
             team_id=team_id,
-            strategy="cheapest",
+            strategy=self.strategy,
             model_ids_in_priority=[self.gemini.model_id, self.groq.model_id],
         )
 
@@ -90,8 +91,10 @@ class _Catalogue:
         return await self.get_default_policy(team_id)
 
 
-def _gateway(gemini_fail: bool = False) -> tuple[CompleteChat, InMemoryTraceQueue, ApiKeyRecord]:
-    catalogue = _Catalogue()
+def _gateway(
+    gemini_fail: bool = False, strategy: str = "cheapest"
+) -> tuple[CompleteChat, InMemoryTraceQueue, ApiKeyRecord]:
+    catalogue = _Catalogue(strategy=strategy)
     queue = InMemoryTraceQueue()
     chat = CompleteChat(
         catalogue=catalogue,  # type: ignore[arg-type]
@@ -133,6 +136,30 @@ async def test_auto_routes_to_cheapest_provider() -> None:
     assert result["choices"][0]["message"]["content"] == "from-groq"
     assert queue.events
     assert "response" not in queue.events[0]
+
+
+@pytest.mark.asyncio
+async def test_auto_routes_to_fastest_provider() -> None:
+    chat, _, api_key = _gateway(strategy="fastest")
+    result = await chat.execute(
+        api_key=api_key,
+        request=ChatRequest(model="auto", messages=[ChatMessage(role="user", content="hi")]),
+        request_id="req-fastest",
+        chaos_provider=None,
+    )
+    assert result["choices"][0]["message"]["content"] == "from-groq"
+
+
+@pytest.mark.asyncio
+async def test_auto_routes_to_best_quality_provider() -> None:
+    chat, _, api_key = _gateway(strategy="best_quality")
+    result = await chat.execute(
+        api_key=api_key,
+        request=ChatRequest(model="auto", messages=[ChatMessage(role="user", content="hi")]),
+        request_id="req-quality",
+        chaos_provider=None,
+    )
+    assert result["choices"][0]["message"]["content"] == "from-gemini"
 
 
 @pytest.mark.asyncio
@@ -528,3 +555,82 @@ async def test_json_schema_output_is_validated() -> None:
         chaos_provider=None,
     )
     assert '"status"' in (result["choices"][0]["message"]["content"] or "")
+
+
+@pytest.mark.asyncio
+async def test_auto_skips_embedding_catalogue_model() -> None:
+    catalogue = _Catalogue()
+    embedding = CatalogueModel(
+        model_id=uuid4(),
+        provider_id=catalogue.gemini.provider_id,
+        provider_slug="gemini",
+        model_name="gemini-embedding-2",
+        display_name="Gemini Embedding 2",
+        is_streaming_supported=False,
+        is_tools_supported=False,
+        provider_status="active",
+        model_status="active",
+        quality_rank=99,
+        latency_rank=1,
+        input_price_per_million=Decimal("0.00"),
+        output_price_per_million=Decimal("0.00"),
+        pricing_id=uuid4(),
+        currency="USD",
+        is_json_mode_supported=False,
+        is_embeddings_supported=True,
+    )
+
+    async def list_models() -> list[CatalogueModel]:
+        return [catalogue.gemini, catalogue.groq, embedding]
+
+    async def get_model_by_name(model_name: str) -> CatalogueModel | None:
+        for model in (catalogue.gemini, catalogue.groq, embedding):
+            if model.model_name == model_name:
+                return model
+        return None
+
+    catalogue.list_models = list_models  # type: ignore[method-assign]
+    catalogue.get_model_by_name = get_model_by_name  # type: ignore[method-assign]
+    chat = CompleteChat(
+        catalogue=catalogue,  # type: ignore[arg-type]
+        providers={
+            "gemini": FakeChatProvider("gemini", content="from-gemini"),
+            "groq": FakeChatProvider("groq", content="from-groq"),
+        },
+        limits=InMemoryLimitStore(),
+        circuits=InMemoryCircuitStore(),
+        queue=InMemoryTraceQueue(),
+        timeout_seconds=5,
+        enqueue_timeout_seconds=0.2,
+        max_retries=0,
+        chaos_enabled=True,
+        default_team_rpm=60,
+        default_key_rpm=60,
+    )
+    api_key = ApiKeyRecord(
+        id=uuid4(),
+        team_id=catalogue.team_id,
+        name="default",
+        key_prefix="tom_test",
+        key_hash="hash",
+        status="active",
+        team_status="active",
+    )
+    result = await chat.execute(
+        api_key=api_key,
+        request=ChatRequest(model="auto", messages=[ChatMessage(role="user", content="hi")]),
+        request_id="req-embed-auto",
+        chaos_provider=None,
+    )
+    assert result["model"] != "gemini-embedding-2"
+    with pytest.raises(TomatoValidationError) as exc:
+        await chat.execute(
+            api_key=api_key,
+            request=ChatRequest(
+                model="gemini-embedding-2",
+                messages=[ChatMessage(role="user", content="hi")],
+            ),
+            request_id="req-embed-explicit",
+            chaos_provider=None,
+        )
+    assert exc.value.code == "model_unavailable"

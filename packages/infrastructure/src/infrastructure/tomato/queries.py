@@ -25,6 +25,7 @@ from infrastructure.database.tomato_models import (
     TeamRateLimit,
     UsageRecord,
 )
+from infrastructure.tomato.catalogue_seed import RETIRED_MODEL_NAMES
 
 
 class SqlAlchemyPolicyRepository:
@@ -201,7 +202,11 @@ class SqlAlchemyDashboardRepository:
         ]
 
     async def list_models(self) -> list[dict[str, Any]]:
-        rows = (await self._session.scalars(select(ProviderModel))).all()
+        rows = (
+            await self._session.scalars(
+                select(ProviderModel).where(ProviderModel.model_name.notin_(RETIRED_MODEL_NAMES))
+            )
+        ).all()
         if not rows:
             return []
         providers = {
@@ -229,6 +234,7 @@ class SqlAlchemyDashboardRepository:
                     "is_streaming_supported": model.is_streaming_supported,
                     "is_tools_supported": model.is_tools_supported,
                     "is_json_mode_supported": model.is_json_mode_supported,
+                    "is_embeddings_supported": model.is_embeddings_supported,
                     "quality_rank": int(meta.get("quality_rank") or 50),
                     "latency_rank": int(meta.get("latency_rank") or 50),
                     "input_price_per_million": (

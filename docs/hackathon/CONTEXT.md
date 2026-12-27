@@ -5,7 +5,7 @@ This is the **source of truth** for the hackathon. Agents and humans read this f
 **Protocol:** [`AGENTS.md`](../../AGENTS.md)  
 **How to use / update:** [`docs/hackathon/README.md`](./README.md)
 
-Last updated: **2026-12-27** (admin `/api/v1/tomato/teams` blocked by API Invalid Host header)
+Last updated: **2026-12-27** (auto follows team routing policy only; catalogue seed and keep-alive are local until deploy)
 
 ---
 
@@ -198,26 +198,29 @@ Record choices here as soon as they are made. Empty cells mean "not decided yet"
 | Login | None for now | 2026-12-27 |
 | Eval-hooks env flag name | `TOMATO_EVAL_HOOKS` | 2026-12-27 |
 | Chaos env flag name | `TOMATO_CHAOS_ENABLED` | 2026-12-27 |
-| Deployment target / public URL | Render, free plan. Admin: `https://tomato-ai-platform-2.onrender.com`. API: `https://tomato-ai-platform-31o2.onrender.com`. GitHub: `https://github.com/alantomanu/Tomato-AI-Platform` | 2026-12-27 |
+| Deployment target / public URL | Render, free plan. Admin: `https://tomato-ai-platform-2.onrender.com`. API: `https://tomato-ai-platform-31o2.onrender.com`. Worker: `https://tomato-ai-platform-1-xvuz.onrender.com`. Refund: `https://tomato-refund.onrender.com`. GitHub: `https://github.com/alantomanu/Tomato-AI-Platform` | 2026-12-27 |
 | Render service split | Separate deploys: Postgres, Key Value, API web, worker, admin-web, refund-api. Same GitHub repo, same region | 2026-12-27 |
 | Render worker on free plan | Deploy worker as a **Web Service**, not a background worker. Start `cd apps/worker && uv run python -m worker.main`. Health path `/health`. Render injects `PORT`. Free web services can sleep after 15 minutes idle. | 2026-12-27 |
 | Hosted Postgres URL | Render emits `postgresql://...`. API and worker rewrite to `postgresql+asyncpg://` at startup so SQLAlchemy does not import `psycopg2`. | 2026-12-27 |
 | Render admin-web Node/pnpm | Do not pin `NODE_VERSION=22.12.0` and do not use `corepack enable`. That Node ships Corepack with the old npm signing key. Build with `npm install -g pnpm@8.15.0 && pnpm install --frozen-lockfile && pnpm --filter @fsdp/admin-web build`. Prefer `NODE_VERSION=22.24.0`. | 2026-12-27 |
 | Render API migrations | Free plan has no Pre-Deploy Command. API start command must run `uv run alembic upgrade head` before Uvicorn. First boot failed because `api_applications` did not exist. | 2026-12-27 |
-| Render public URLs | Admin UI: `https://tomato-ai-platform-2.onrender.com`. API: `https://tomato-ai-platform-31o2.onrender.com`. Admin BFF `API_BASE_URL` points at the API host. | 2026-12-27 |
+| Render public URLs | Admin UI: `https://tomato-ai-platform-2.onrender.com`. API: `https://tomato-ai-platform-31o2.onrender.com`. Worker: `https://tomato-ai-platform-1-xvuz.onrender.com`. Refund: `https://tomato-refund.onrender.com`. Admin BFF `API_BASE_URL` points at the API host. | 2026-12-27 |
 | API trusted hosts | TrustedHostMiddleware previously allowed only CORS origin hosts. Admin origin and API hostname differ on Render, so BFF and judge calls got `400 invalid_host`. Allow `RENDER_EXTERNAL_HOSTNAME` plus CORS hosts. | 2026-12-27 |
-| Public GitHub contents | Remote `dev` is `d467ff0` and includes the gateway, admin Tomato screens, refund-api, advanced features, asyncpg URL rewrite, and worker `/health`. | 2026-12-27 |
+| Public GitHub contents | Remote `dev` is `890d01e` and includes the trusted-host Render fix. | 2026-12-27 |
 | Chaos provider names returned by `/api/eval/providers` | `gemini`, `groq` (provider slugs) | 2026-12-27 |
 | Refund-agent location in repo | `apps/refund-api` (backend + simple chat UI) | 2026-12-27 |
 | Control-plane auth for admin UI | No login; writes gated by `TOMATO_ADMIN_MUTATIONS_ENABLED` | 2026-12-27 |
-| Basic vs advanced phase | M1–M8 and G1–G3 live locally. Hindi PII and MCP bonuses live locally. A/B and public deployment still pending | 2026-12-27 |
+| Basic vs advanced phase | M1–M8 and G1–G3 live locally. Hindi PII and MCP bonuses live locally. Public admin, API, worker, and refund-api are deployed. A/B remains deferred | 2026-12-27 |
 | Trace queue | Redis Streams via existing eventing (`tomato.gateway.request.completed`) | 2026-12-27 |
 | Default chat models | From env/DB catalogue, not hardcoded in business logic. Code default remains `gemini-3.5-flash`; local env may point Gemini at `gemini-3.5-flash-lite`. Groq default `openai/gpt-oss-20b`. Extra active catalogue rows stay eligible for `auto` | 2026-12-27 |
+| Chat catalogue seed | Startup inserts the agreed Gemini chat models (`gemini-3.5-flash-lite`, `gemini-3.1-flash-lite`, `gemini-2.5-flash-lite`, `gemini-3.8-flash`, `gemini-3.6-flash`, `gemini-3-flash-preview`, `gemini-helium`, `gemini-4-hydrogen`, `gemma-4-26b-a4b-it`, `gemma-4-31b-it`) and Groq models (`openai/gpt-oss-20b`, `openai/gpt-oss-120b`, `qwen/qwen3.8-27b`). Live/TTS/image and 0-quota models stay out. Existing extra rows such as `gemini-3.5-flash` stay. Startup retires leftover `gemini-2.0-flash` and `llama-3.3-70b-versatile` | 2026-12-27 |
+| Embedding catalogue | `gemini-embedding-2` is stored for semantic cache only. Chat `auto` and explicit chat requests skip embeddings-only models. Embedding 1 is not inserted | 2026-12-27 |
 | Advanced phase scope | M1–M8 and G1–G3 implemented and live-tested locally. Hindi PII bonus later added locally | 2026-12-27 |
 | Owner build scope | Implement M1–M8 and G1–G3 first. Owner later asked for the easiest bonus, which is Hindi PII. Owner will handle deployment | 2026-12-27 |
 | Advanced implementation order | Contract hardening → guardrails → cache → prompts/evals → observability → routing/chaos → refund demo → admin UI → shadow → load test/docs/tests. Bonus and public deploy stay out of this pass | 2026-12-27 |
-| `auto` routing | In-process ranking of eligible DB catalogue models. No separate decision API | 2026-12-27 |
-| Provider quotas | Limits in Postgres `provider_rate_limits`; live RPM/RPD counters in Redis with TTL. Missing limits mean unlimited until rows are inserted | 2026-12-27 |
+| `auto` routing | `model=auto` and unknown model names follow the team's configured policy only: `cheapest`, `fastest`, or `best_quality`. No intelligent / complexity / Google Decisions routing. Embedding-only models are skipped. Eval teams default to `cheapest`. | 2026-12-27 |
+| Render keep-alive | GitHub Actions workflow `.github/workflows/render-keep-alive.yml` pings API `/health` and `/ready`, worker `/health`, refund `/health`, and admin `/` every 5 minutes plus `workflow_dispatch`. Health only, no chat. Scheduled runs start after the workflow is on default branch `dev`. | 2026-12-27 |
+| Provider quotas | Limits in Postgres `provider_rate_limits`; live RPM/TPM/RPD counters in Redis with TTL. Seeded Gemini/Groq free-tier RPM/TPM/RPD. Groq TPD is not in schema yet. Missing limits mean unlimited. Fake-provider tests skip provider quota enforcement so shared local DB limits do not fail pytest | 2026-12-27 |
 | Catalogue ownership | Owner may insert extra Gemini/Groq models, prices, and ranks in Postgres. Startup must not disable those rows | 2026-12-27 |
 | Eval execution | API enqueues; Worker calls shared provider adapters; each hit is traced; progress via SSE; eval spend tracked separately from live team RPM/budget | 2026-12-27 |
 | Prompt runtime | Optional Tomato prompt fields on `POST /v1/chat/completions`; OpenAI judge payloads stay unchanged | 2026-12-27 |
@@ -250,27 +253,32 @@ Update this table as work lands.
 
 | ID | Status | Notes |
 |---|---|---|
-| M1 Gateway | live locally | Chat, SSE, tools, hashed team keys, `model=auto`. Unknown model names route by team policy. |
-| M2 Routing / fallback / circuit breaker | live locally | Cheapest / fastest / best quality. Chaos fallback for `gemini` and `groq`. Chaos failures do not trip the circuit. |
-| M3 Budgets and rate limits | live locally | RPM 429 and INR budget 429 verified. Usage rows use provider token counts. Token budget is on the Teams screen. |
-| M4 Semantic cache | live locally | Repeat prompts hit cache. Team isolation verified. Dashboard shows hit rate. |
-| M5 Guardrails | live locally | PII redacted before provider and in logs. Blocked topics return 403. JSON schema validated. |
-| M6 Prompt registry and evals | live locally | Version, promote without deploy, eval run compared v1 vs v2 on two models (4 rows). |
-| M7 Observability dashboard | live locally | Async traces with provider, tokens, ₹, cache hit. Dashboard p50/p95, error rate, spend by team, cache hit rate. |
-| M8 Refund agent | live locally | Refund chat through the gateway; traces persist. Local `apps/refund-api/.env` holds the team key and is gitignored. |
-| G1 Admin UI | live locally | Teams, keys, routing, RPM, INR/token budgets, blocked topics, traces, usage, prompts, evals. |
-| G2 Load test | live locally | 50/50 streams, p50 14.3 ms, p95 17.8 ms with fake providers. Numbers in README. |
-| G3 Shadow traffic | live locally | Shadow comparisons persist; report `completed=3`. Latest audit `match_rate=0` because candidate and live texts differed. |
-| Bonus | Hindi PII and MCP live locally | Hindi Devanagari PII redacted. MCP `POST /mcp` answers `top_spending_team` for yesterday. A/B still deferred. |
+| M1 Gateway | live on Render | Chat, SSE, tools, hashed team keys, `model=auto`. Unknown model names route by team policy. |
+| M2 Routing / fallback / circuit breaker | live on Render; local catalogue seed pending deploy | Chaos fallback for `gemini` and `groq` succeeded. `auto` ranks by team policy. Local API lists 15 models. Live catalogue still lists `gemini-3.5-flash` and `openai/gpt-oss-20b` until the seed commit is deployed and the API restarts. |
+| M3 Budgets and rate limits | live on Render | RPM 429 and INR budget 429 verified. Usage rows persist with provider-reported tokens after the worker came up. |
+| M4 Semantic cache | live on Render | Repeat prompt trace `cache_hit=true`. Other team same prompt `cache_hit=false`. Dashboard cache hit rate is populated. |
+| M5 Guardrails | live on Render | ASCII and Hindi phone PII redacted. Blocked topics return 403. JSON schema output validated. |
+| M6 Prompt registry and evals | live on Render | Prompt versions promote without a deploy. Eval run `audit-eval-1798380518` completed with 4 comparison rows. |
+| M7 Observability dashboard | live on Render | Worker persisted traces and usage. Dashboard shows requests, p50/p95, error rate, spend by team, and cache hit rate. |
+| M8 Refund agent | degraded on Render | Earlier live chats succeeded and refund traces persisted. Later refund turns return 502 because the gateway now returns `provider_unavailable`. Team keys stay in Render env, never in this file. |
+| G1 Admin UI | live on Render | Teams, keys, routing, RPM, INR/token budgets, blocked topics, traces, usage, prompts, evals pages load with live data. |
+| G2 Load test | live locally | 50/50 streams, p50 14.3 ms, p95 17.8 ms with fake providers. Numbers in README. Public 50-stream test was not rerun. |
+| G3 Shadow traffic | partial on Render | Shadow jobs persist, but candidate comparisons are `failed` (`completed=0`). Live Gemini calls had succeeded when those jobs ran. |
+| Bonus | Hindi PII live on Render; MCP partial | Hindi Devanagari phone redacts to `[REDACTED_PHONE]`. `GET /mcp` works. `POST /mcp` without CSRF returns 403 `csrf_token_missing`. With CSRF, `top_spending_team` for today named an eval team. A/B still deferred. |
 | Eval hooks + chaos header | live | `TOMATO_EVAL_HOOKS`, `X-Tomato-Chaos: fail-provider=<gemini\|groq>` |
-| Public deployment | in progress | Admin UI is live. `GET /api/v1/tomato/teams` on the admin host currently returns API `400 invalid_host` because TrustedHostMiddleware only allowed the CORS admin hostname, not the API Render hostname. |
-| Live audit score (local) | 24/24 contract checks passed; Hindi PII and MCP live checks passed | Full live audit after development. Hindi PII and MCP bonuses now live locally. Public deploy in progress. |
+| Public deployment | live with current gateway errors | Admin, API, worker, and refund-api are live. Keep-alive workflow is local until push. Live catalogue seed from later local work is not on deployed `890d01e`. Provider limits list is empty on the live API. |
+| Live audit score (Render) | Worker, traces, cache, evals, dashboard, and MCP spend now work; live chat is currently failing | Public retest on 2026-12-27 after the owner shared the worker URL. |
 
 ---
 
 ## 11. Open questions
 
-- Bonus remaining: A/B routing still deferred unless the owner asks. Public deploy still in progress.
+- Bonus remaining: A/B routing still deferred unless the owner asks.
+- Live `POST /v1/chat/completions` currently returns 502 `provider_unavailable` for `auto`, `gemini-3.5-flash`, and `openai/gpt-oss-20b`. Check API Render logs for Gemini/Groq status, and confirm `GEMINI_API_KEY` and `GROQ_API_KEY` on the API service.
+- Shadow candidate jobs persist as `failed`. Confirm `GROQ_API_KEY` on the worker as well.
+- `POST /mcp` is blocked by CSRF on the public API. Bonus MCP clients need `/mcp` skipped or a CSRF cookie plus `X-CSRF-Token`.
+- Live API catalogue lists only `gemini-3.5-flash` and `openai/gpt-oss-20b`. Later local catalogue seed is not on deployed `890d01e`. After deploy and API restart, `GET /api/v1/tomato/models` should list 15 models. Live `GET /api/v1/tomato/provider-limits` is empty until the seed runs.
+- Groq TPD (200K/day) is not stored yet because `provider_rate_limits` has no daily token column.
 - Render Postgres password appeared in API deploy logs. Rotate the Postgres credential after the next successful deploy.
 
 ---
@@ -297,3 +305,10 @@ Update this table as work lands.
 | 2026-12-27 | Admin-web Render build failed at `corepack enable` with `Cannot find matching keyid` on Node `22.12.0`. Dashboard build command should install `pnpm@8.15.0` with npm instead of Corepack. |
 | 2026-12-27 | API Render deploy reached Uvicorn, then failed with `relation "api_applications" does not exist`. Free plan start command must run Alembic before the API boots. |
 | 2026-12-27 | Admin `GET /api/v1/tomato/teams` failed with Invalid Host header. Trusted hosts now include Render's public API hostname, not only the admin CORS origin. |
+| 2026-12-27 | After the trusted-host deploy, live admin and API `GET /api/v1/tomato/teams` both return 200 with an empty team list. |
+| 2026-12-27 | Created live team `Refund agent` and one API key for the refund-api deploy. The raw key is not stored in this file. |
+| 2026-12-27 | Owner asked to insert the agreed Gemini chat models, three Groq models, and `gemini-embedding-2` with free-tier RPM/TPM/RPD. Startup now seeds those rows once. Redis TTL counters still enforce live provider quotas. Embedding 2 stays cache-only. |
+| 2026-12-27 | Owner asked to remove leftover `gemini-2.0-flash` and `llama-3.3-70b-versatile`. Startup now retires those names from the catalogue and routing policies. |
+| 2026-12-27 | Refund-api is live at `https://tomato-refund.onrender.com`. Public audit: judge chat, chaos, RPM/budget, guardrails, prompts, admin UI, and refund orders passed. Traces, usage, eval execution, and shadow stayed empty. Worker public URL was not found. |
+| 2026-12-27 | Owner shared worker health at `https://tomato-ai-platform-1-xvuz.onrender.com/health`. Worker catch-up persisted traces, usage, dashboard metrics, cache flags, and the queued eval run. Shadow comparisons persist as failed. Live chat then started returning 502 `provider_unavailable`. |
+| 2026-12-27 | Owner rejected intelligent routing. `auto` stays on the team's `cheapest` / `fastest` / `best_quality` policy. Local catalogue lists 15 models. GitHub Actions keep-alive pings Render health every 5 minutes. Seed and keep-alive still need commit, push, and API restart before live 15 models and scheduled wakes. |

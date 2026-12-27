@@ -716,6 +716,10 @@ class CompleteChat:
                 return auto_models
             if selected.model_status != "active" or selected.provider_status != "active":
                 raise TomatoValidationError("model is disabled", code="model_unavailable")
+            if selected.is_embeddings_supported:
+                raise TomatoValidationError(
+                    "model does not support chat completions", code="model_unavailable"
+                )
             if request.stream and not selected.is_streaming_supported:
                 raise TomatoValidationError("model does not support streaming", code="streaming_unsupported")
             if require_tools and not selected.is_tools_supported:
@@ -758,6 +762,7 @@ class CompleteChat:
                     model_status=model.model_status,
                     is_json_mode_supported=model.is_json_mode_supported,
                     has_pricing=model.has_pricing,
+                    is_embeddings_supported=model.is_embeddings_supported,
                 )
             )
         return select_routing_candidates(

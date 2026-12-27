@@ -30,7 +30,6 @@ from infrastructure.tomato.redis_runtime import (
     InMemoryJobQueue,
     InMemoryLatencyStore,
     InMemoryLimitStore,
-    InMemoryProviderQuotaStore,
     InMemoryTraceQueue,
     RedisCircuitStore,
     RedisJobQueue,
@@ -68,7 +67,6 @@ _redis: Redis | None = None
 _fake_limits = InMemoryLimitStore()
 _fake_circuits = InMemoryCircuitStore()
 _fake_queue = InMemoryTraceQueue()
-_fake_quotas = InMemoryProviderQuotaStore()
 _fake_eval_queue = InMemoryJobQueue()
 _fake_shadow_queue = InMemoryJobQueue()
 _fake_latency = InMemoryLatencyStore()
@@ -125,7 +123,7 @@ async def build_complete_chat(
         limits = _fake_limits
         circuits = _fake_circuits
         queue = _fake_queue
-        quota_store = _fake_quotas
+        quota_store = None
     else:
         redis = await redis_client(redis_url)
         limits = RedisLimitStore(redis)
@@ -161,8 +159,12 @@ async def build_complete_chat(
         default_team_rpm=settings.team_rpm,
         default_key_rpm=settings.key_rpm,
         policies=CachedPolicyRepository(FactoryPolicyRepository()),
-        quotas=CachedProviderQuotaRepository(FactoryProviderQuotaRepository()),
-        quota_store=quota_store,
+        quotas=(
+            None
+            if use_fake_providers()
+            else CachedProviderQuotaRepository(FactoryProviderQuotaRepository())
+        ),
+        quota_store=None if use_fake_providers() else quota_store,
         guardrails=CachedGuardrailRepository(FactoryGuardrailRepository()),
         cache=FactorySemanticCacheStore(),
         embeddings=embeddings,

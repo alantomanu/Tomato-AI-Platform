@@ -23,6 +23,7 @@ class RoutingCandidate:
     model_status: str
     is_json_mode_supported: bool = True
     has_pricing: bool = True
+    is_embeddings_supported: bool = False
 
 
 def select_routing_candidates(
@@ -43,6 +44,7 @@ def select_routing_candidates(
         and (candidate.is_streaming_supported or not require_streaming)
         and (candidate.is_tools_supported or not require_tools)
         and (candidate.is_json_mode_supported or not require_json_mode)
+        and not candidate.is_embeddings_supported
     ]
     if strategy == "cheapest":
         eligible.sort(

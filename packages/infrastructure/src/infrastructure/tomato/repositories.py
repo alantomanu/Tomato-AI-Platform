@@ -13,18 +13,32 @@ from application.tomato.ports import (
     RoutingPolicyRecord,
     TeamRecord,
 )
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from infrastructure.database.tomato_models import (
     ApiKey,
+    EvalResult,
     ModelPricing,
     Provider,
+    ProviderAttempt,
     ProviderModel,
     ProviderRateLimit,
+    ProviderResilienceConfig,
+    RequestTrace,
     RoutingPolicy,
     RoutingPolicyModel,
+    SemanticCacheEntry,
     Team,
+    UsageRecord,
+)
+from infrastructure.tomato.catalogue_seed import (
+    GENERIC_DISPLAY_NAMES,
+    LEGACY_DEFAULT_PRICES,
+    LEGACY_DEFAULT_RANKS,
+    RETIRED_MODEL_NAMES,
+    SEEDED_CATALOGUE,
+    SeededCatalogueModel,
 )
 
 _DEFAULT_PRICING = {
@@ -120,10 +134,16 @@ class SqlAlchemyCatalogueRepository:
         self._session = session
 
     async def list_models(self) -> list[CatalogueModel]:
-        models = (await self._session.scalars(select(ProviderModel))).all()
+        models = (
+            await self._session.scalars(
+                select(ProviderModel).where(ProviderModel.model_name.notin_(RETIRED_MODEL_NAMES))
+            )
+        ).all()
         return await self._map_models(models)
 
     async def get_model_by_name(self, model_name: str) -> CatalogueModel | None:
+        if model_name in RETIRED_MODEL_NAMES:
+            return None
         models = (
             await self._session.scalars(
                 select(ProviderModel).where(ProviderModel.model_name == model_name)
@@ -168,14 +188,20 @@ class SqlAlchemyCatalogueRepository:
         )
 
     async def ensure_default_catalogue(self, *, gemini_model: str, groq_model: str) -> None:
-        await self._ensure_provider_model("gemini", "Google Gemini", gemini_model, "Gemini chat")
-        await self._ensure_provider_model("groq", "Groq", groq_model, "Groq chat")
+        if gemini_model not in RETIRED_MODEL_NAMES:
+            await self._ensure_provider_model("gemini", "Google Gemini", gemini_model, "Gemini chat")
+        if groq_model not in RETIRED_MODEL_NAMES:
+            await self._ensure_provider_model("groq", "Groq", groq_model, "Groq chat")
+        await self._retire_obsolete_models()
+        await self._seed_agreed_catalogue()
         active_models = (
             await self._session.scalars(
                 select(ProviderModel).where(ProviderModel.status == "active")
             )
         ).all()
-        await self._attach_models_to_active_policies(list(active_models))
+        chat_models = [model for model in active_models if not model.is_embeddings_supported]
+        await self._attach_models_to_active_policies(chat_models)
+        await self._detach_embedding_models_from_policies()
 
     async def ensure_team_routing(self, team_id: UUID, strategy: str) -> RoutingPolicyRecord:
         existing = await self.get_default_policy(team_id)
@@ -194,7 +220,9 @@ class SqlAlchemyCatalogueRepository:
         models = [
             model
             for model in await self.list_models()
-            if model.model_status == "active" and model.provider_status == "active"
+            if model.model_status == "active"
+            and model.provider_status == "active"
+            and not model.is_embeddings_supported
         ]
         for index, model in enumerate(models, start=1):
             self._session.add(
@@ -266,6 +294,183 @@ class SqlAlchemyCatalogueRepository:
             )
             await self._session.flush()
         return model
+
+    async def _retire_obsolete_models(self) -> None:
+        models = (
+            await self._session.scalars(
+                select(ProviderModel).where(ProviderModel.model_name.in_(RETIRED_MODEL_NAMES))
+            )
+        ).all()
+        for model in models:
+            await self._retire_catalogue_model(model)
+
+    async def _retire_catalogue_model(self, model: ProviderModel) -> None:
+        await self._session.execute(
+            delete(RoutingPolicyModel).where(RoutingPolicyModel.model_id == model.id)
+        )
+        await self._session.execute(
+            delete(ProviderRateLimit).where(ProviderRateLimit.model_id == model.id)
+        )
+        if await self._retired_model_has_history(model.id):
+            model.status = "disabled"
+            await self._session.flush()
+            return
+        await self._session.execute(
+            delete(ProviderAttempt).where(ProviderAttempt.model_id == model.id)
+        )
+        await self._session.execute(delete(ModelPricing).where(ModelPricing.model_id == model.id))
+        await self._session.delete(model)
+        await self._session.flush()
+
+    async def _retired_model_has_history(self, model_id: UUID) -> bool:
+        checks = (
+            select(UsageRecord.id).where(UsageRecord.model_id == model_id).limit(1),
+            select(EvalResult.id).where(EvalResult.model_id == model_id).limit(1),
+            select(RequestTrace.id).where(RequestTrace.selected_model_id == model_id).limit(1),
+            select(SemanticCacheEntry.id)
+            .where(SemanticCacheEntry.provider_model_id == model_id)
+            .limit(1),
+            select(ProviderResilienceConfig.id)
+            .where(ProviderResilienceConfig.model_id == model_id)
+            .limit(1),
+        )
+        for stmt in checks:
+            if await self._session.scalar(stmt) is not None:
+                return True
+        return False
+
+    async def _seed_agreed_catalogue(self) -> None:
+        for spec in SEEDED_CATALOGUE:
+            await self._ensure_seeded_model(spec)
+
+    async def _ensure_seeded_model(self, spec: SeededCatalogueModel) -> None:
+        provider = await self._session.scalar(
+            select(Provider).where(Provider.slug == spec.provider_slug)
+        )
+        if provider is None:
+            return
+        model = await self._session.scalar(
+            select(ProviderModel).where(
+                ProviderModel.provider_id == provider.id,
+                ProviderModel.model_name == spec.model_name,
+            )
+        )
+        if model is None:
+            model = ProviderModel(
+                id=uuid4(),
+                provider_id=provider.id,
+                model_name=spec.model_name,
+                display_name=spec.display_name,
+                is_streaming_supported=spec.is_streaming_supported,
+                is_tools_supported=spec.is_tools_supported,
+                is_json_mode_supported=spec.is_json_mode_supported,
+                is_embeddings_supported=spec.is_embeddings_supported,
+                status="active",
+                record_metadata={
+                    "quality_rank": spec.quality_rank,
+                    "latency_rank": spec.latency_rank,
+                },
+            )
+            self._session.add(model)
+            await self._session.flush()
+        else:
+            self._apply_seed_flags(model, spec)
+            await self._session.flush()
+        await self._ensure_seed_pricing(model, spec)
+        await self._ensure_seed_limit(provider.id, model.id, spec)
+
+    def _apply_seed_flags(self, model: ProviderModel, spec: SeededCatalogueModel) -> None:
+        model.is_embeddings_supported = spec.is_embeddings_supported
+        if spec.is_embeddings_supported:
+            model.is_streaming_supported = False
+            model.is_tools_supported = False
+            model.is_json_mode_supported = False
+        if model.display_name in GENERIC_DISPLAY_NAMES:
+            model.display_name = spec.display_name
+        meta = dict(model.record_metadata or {})
+        legacy_ranks = LEGACY_DEFAULT_RANKS[spec.provider_slug]
+        current_ranks = (int(meta.get("quality_rank") or 0), int(meta.get("latency_rank") or 0))
+        if not meta.get("quality_rank") or current_ranks == legacy_ranks:
+            meta["quality_rank"] = spec.quality_rank
+            meta["latency_rank"] = spec.latency_rank
+            model.record_metadata = meta
+
+    async def _ensure_seed_pricing(
+        self, model: ProviderModel, spec: SeededCatalogueModel
+    ) -> None:
+        pricing = await self._session.scalar(
+            select(ModelPricing).where(
+                ModelPricing.model_id == model.id,
+                ModelPricing.effective_to.is_(None),
+            )
+        )
+        if pricing is None:
+            self._session.add(
+                ModelPricing(
+                    id=uuid4(),
+                    model_id=model.id,
+                    input_price_per_million=spec.input_price_per_million,
+                    output_price_per_million=spec.output_price_per_million,
+                    currency="USD",
+                    effective_from=datetime.now(UTC),
+                )
+            )
+            await self._session.flush()
+            return
+        legacy = LEGACY_DEFAULT_PRICES[spec.provider_slug]
+        if (
+            pricing.input_price_per_million,
+            pricing.output_price_per_million,
+        ) == legacy:
+            pricing.input_price_per_million = spec.input_price_per_million
+            pricing.output_price_per_million = spec.output_price_per_million
+            await self._session.flush()
+
+    async def _ensure_seed_limit(
+        self, provider_id: UUID, model_id: UUID, spec: SeededCatalogueModel
+    ) -> None:
+        existing = await self._session.scalar(
+            select(ProviderRateLimit).where(
+                ProviderRateLimit.provider_id == provider_id,
+                ProviderRateLimit.model_id == model_id,
+            )
+        )
+        if existing is not None:
+            return
+        self._session.add(
+            ProviderRateLimit(
+                id=uuid4(),
+                provider_id=provider_id,
+                model_id=model_id,
+                requests_per_minute=spec.requests_per_minute,
+                requests_per_day=spec.requests_per_day,
+                tokens_per_minute=spec.tokens_per_minute,
+                max_concurrent_requests=None,
+                configuration_source="manual",
+            )
+        )
+        await self._session.flush()
+
+    async def _detach_embedding_models_from_policies(self) -> None:
+        embedding_ids = (
+            await self._session.scalars(
+                select(ProviderModel.id).where(ProviderModel.is_embeddings_supported.is_(True))
+            )
+        ).all()
+        if not embedding_ids:
+            return
+        links = (
+            await self._session.scalars(
+                select(RoutingPolicyModel).where(
+                    RoutingPolicyModel.model_id.in_(embedding_ids),
+                    RoutingPolicyModel.is_enabled.is_(True),
+                )
+            )
+        ).all()
+        for link in links:
+            link.is_enabled = False
+        if links:
+            await self._session.flush()
 
     async def _attach_models_to_active_policies(self, models: list[ProviderModel | None]) -> None:
         model_ids = [model.id for model in models if model is not None]
@@ -356,6 +561,7 @@ class SqlAlchemyCatalogueRepository:
             currency=pricing.currency if pricing else "USD",
             is_json_mode_supported=model.is_json_mode_supported,
             has_pricing=pricing is not None,
+            is_embeddings_supported=model.is_embeddings_supported,
         )
 
 

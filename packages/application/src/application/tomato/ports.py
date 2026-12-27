@@ -50,6 +50,7 @@ class CatalogueModel:
     currency: str
     is_json_mode_supported: bool = True
     has_pricing: bool = True
+    is_embeddings_supported: bool = False
 
 
 @dataclass(frozen=True)

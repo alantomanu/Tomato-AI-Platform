@@ -1,0 +1,50 @@
+name: Keep Render services awake
+
+on:
+  schedule:
+    # GitHub Actions scheduled workflows cannot run more often than every 5 minutes.
+    # Render free web services sleep after about 15 minutes idle.
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: render-keep-alive
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Wake Tomato Render services
+        run: |
+          set -euo pipefail
+          failed=0
+
+          wake() {
+            local name="$1"
+            local url="$2"
+            local attempt
+            local code="000"
+            for attempt in 1 2 3 4 5; do
+              code="$(curl -sS -L -o /tmp/tomato-keepalive-body -w "%{http_code}" --max-time 90 "$url" || true)"
+              echo "${name} attempt ${attempt}: HTTP ${code}"
+              if [ "$code" = "200" ]; then
+                return 0
+              fi
+              sleep 8
+            done
+            echo "${name} did not return HTTP 200"
+            failed=1
+          }
+
+          wake "api-health" "https://tomato-ai-platform-31o2.onrender.com/health"
+          wake "api-ready" "https://tomato-ai-platform-31o2.onrender.com/ready"
+          wake "worker-health" "https://tomato-ai-platform-1-xvuz.onrender.com/health"
+          wake "refund-health" "https://tomato-refund.onrender.com/health"
+          wake "admin-home" "https://tomato-ai-platform-2.onrender.com/"
+
+          exit "$failed"

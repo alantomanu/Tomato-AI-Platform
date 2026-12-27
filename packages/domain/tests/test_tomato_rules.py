@@ -61,6 +61,42 @@ def test_cheapest_puts_unpriced_models_last() -> None:
     assert [item.model_id for item in ranked] == ["priced", "unpriced"]
 
 
+def test_fastest_orders_lower_latency_rank_first() -> None:
+    slow = _candidate(model_id="slow", latency_rank=40)
+    fast = _candidate(model_id="fast", provider_slug="gemini", latency_rank=10)
+    ranked = select_routing_candidates(
+        [slow, fast],
+        strategy="fastest",
+        require_streaming=False,
+        require_tools=False,
+    )
+    assert [item.model_id for item in ranked] == ["fast", "slow"]
+
+
+def test_best_quality_orders_higher_quality_rank_first() -> None:
+    weaker = _candidate(model_id="weak", quality_rank=60)
+    stronger = _candidate(model_id="strong", provider_slug="gemini", quality_rank=90)
+    ranked = select_routing_candidates(
+        [weaker, stronger],
+        strategy="best_quality",
+        require_streaming=False,
+        require_tools=False,
+    )
+    assert [item.model_id for item in ranked] == ["strong", "weak"]
+
+
+def test_chat_routing_skips_embedding_models() -> None:
+    chat = _candidate(model_id="chat")
+    embedding = _candidate(model_id="embed", is_embeddings_supported=True)
+    ranked = select_routing_candidates(
+        [embedding, chat],
+        strategy="fastest",
+        require_streaming=False,
+        require_tools=False,
+    )
+    assert [item.model_id for item in ranked] == ["chat"]
+
+
 def test_json_mode_filters_unsupported_models() -> None:
     json_ok = _candidate(model_id="json", is_json_mode_supported=True)
     json_no = _candidate(model_id="plain", is_json_mode_supported=False)
