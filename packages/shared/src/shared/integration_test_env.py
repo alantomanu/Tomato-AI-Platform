@@ -44,13 +44,14 @@ async def ensure_integration_test_database_exists() -> None:
     container). Connects to the maintenance DB (``POSTGRES_DB``, default
     ``fsdp_platform``) using the same credentials as integration tests.
     """
-    if os.getenv("GITHUB_ACTIONS") or os.getenv("CI"):
-        return
     if os.getenv("SKIP_ENSURE_INTEGRATION_TEST_DATABASE", "").lower() in {
         "1",
         "true",
         "yes",
     }:
+        return
+    if os.getenv("GITHUB_ACTIONS") or os.getenv("CI"):
+        await _ensure_test_database_extensions()
         return
 
     test_db = _integration_test_db_name()
@@ -78,6 +79,29 @@ async def ensure_integration_test_database_exists() -> None:
             await conn.execute(f'CREATE DATABASE "{test_db}"')
     finally:
         await conn.close()
+
+    await _ensure_test_database_extensions()
+
+
+async def _ensure_test_database_extensions() -> None:
+    """Enable pgvector and btree_gist on the integration-test database."""
+    import asyncpg
+    from sqlalchemy.engine.url import make_url
+
+    url = make_url(resolve_test_database_url())
+    test_db = _integration_test_db_name()
+    test_conn = await asyncpg.connect(
+        host=url.host or "localhost",
+        port=url.port or 5432,
+        user=url.username,
+        password=url.password,
+        database=test_db,
+    )
+    try:
+        await test_conn.execute("CREATE EXTENSION IF NOT EXISTS vector")
+        await test_conn.execute("CREATE EXTENSION IF NOT EXISTS btree_gist")
+    finally:
+        await test_conn.close()
 
 
 async def seed_integration_bootstrap_rows(connection) -> None:

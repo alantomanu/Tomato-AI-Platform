@@ -12,6 +12,8 @@ from observability.config import LogFormat, ObservabilitySettings
 from observability.health import DatabaseCheck, RedisCheck
 
 from api.api.errors.handlers import register_api_exception_handlers
+from api.api.tomato_eval import router as tomato_eval_router
+from api.api.tomato_gateway import router as tomato_gateway_router
 from api.api.v1.router import build_api_v1_router
 from api.bootstrap.dependencies import BootstrapContainer
 from api.bootstrap.initial_api_application_bootstrap import ensure_initial_api_application
@@ -78,6 +80,15 @@ async def lifespan(app: FastAPI):
     async with session_factory() as session:
         try:
             await ensure_initial_api_application(session, app.state.bootstrap_container.settings)
+            from infrastructure.tomato.repositories import SqlAlchemyCatalogueRepository
+
+            from api.tomato.runtime import tomato_settings
+
+            settings = tomato_settings()
+            await SqlAlchemyCatalogueRepository(session).ensure_default_catalogue(
+                gemini_model=settings.gemini_model,
+                groq_model=settings.groq_model,
+            )
             await session.commit()
         except Exception:
             await session.rollback()
@@ -220,6 +231,8 @@ def create_app(container: BootstrapContainer) -> FastAPI:
     # Legacy db_auth_router is deprecated and removed to prevent conflicts
     logger.info("Using unified v1 API router with Clean Architecture auth")
     app.include_router(build_api_v1_router(prefix=container.settings.api_prefix))
+    app.include_router(tomato_gateway_router)
+    app.include_router(tomato_eval_router)
 
     @app.get("/", tags=["root"], summary="Service metadata")
     def read_root() -> dict[str, str]:

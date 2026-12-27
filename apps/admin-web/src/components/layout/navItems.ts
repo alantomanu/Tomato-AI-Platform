@@ -1,5 +1,5 @@
 import type { ComponentType, SVGProps } from "react";
-import { HomeIcon, KeysIcon } from "@/components/layout/icons";
+import { ChartIcon, HomeIcon, KeysIcon } from "@/components/layout/icons";
 
 export interface AppNavItem {
   id: string;
@@ -24,6 +24,27 @@ export const primaryNavItems: AppNavItem[] = [
     href: "/applications",
     icon: KeysIcon,
     description: "Client credentials and application status",
+  },
+  {
+    id: "teams",
+    label: "Teams",
+    href: "/teams",
+    icon: KeysIcon,
+    description: "Teams, API keys, budgets, and routing",
+  },
+  {
+    id: "traces",
+    label: "Traces",
+    href: "/traces",
+    icon: ChartIcon,
+    description: "Request traces and provider attempts",
+  },
+  {
+    id: "usage",
+    label: "Usage",
+    href: "/usage",
+    icon: ChartIcon,
+    description: "Token usage and estimated spend",
   },
 ];
 

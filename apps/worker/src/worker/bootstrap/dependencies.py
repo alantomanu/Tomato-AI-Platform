@@ -20,6 +20,7 @@ from sqlalchemy.orm import sessionmaker
 
 from worker.config.settings import ServiceSettings
 from worker.consumers.event_dispatcher import EventDispatcher
+from worker.handlers.tomato_trace_handler import TomatoTracePersistenceHandler
 from worker.processors.outbox_processor import OutboxDispatcher, RetryPolicy
 
 logger = logging.getLogger(__name__)
@@ -62,6 +63,10 @@ def build_container(settings: ServiceSettings) -> WorkerContainer:
         max_retries=3,
         initial_retry_delay=1.0,
         max_retry_delay=60.0,
+    )
+    event_dispatcher.register(
+        "tomato.gateway.request.completed",
+        TomatoTracePersistenceHandler(session_factory),
     )
 
     event_consumer = RedisEventConsumer(

@@ -42,8 +42,8 @@ else
   echo "Database ${POSTGRES_TEST_DB} already exists."
 fi
 
-echo "Ensuring pgvector extension on ${POSTGRES_DB} and ${POSTGRES_TEST_DB} ..."
+echo "Ensuring pgvector and btree_gist on ${POSTGRES_DB} and ${POSTGRES_TEST_DB} ..."
 "${COMPOSE[@]}" "${ENV_ARGS[@]}" exec -T postgres \
-  psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "CREATE EXTENSION IF NOT EXISTS vector;"
+  psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "CREATE EXTENSION IF NOT EXISTS vector; CREATE EXTENSION IF NOT EXISTS btree_gist;"
 "${COMPOSE[@]}" "${ENV_ARGS[@]}" exec -T postgres \
-  psql -U "$POSTGRES_USER" -d "$POSTGRES_TEST_DB" -c "CREATE EXTENSION IF NOT EXISTS vector;"
+  psql -U "$POSTGRES_USER" -d "$POSTGRES_TEST_DB" -c "CREATE EXTENSION IF NOT EXISTS vector; CREATE EXTENSION IF NOT EXISTS btree_gist;"

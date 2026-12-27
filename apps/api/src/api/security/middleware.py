@@ -104,6 +104,8 @@ class CSRFProtectionMiddleware(BaseHTTPMiddleware):
             return await call_next(request)
         if path.startswith("/api/v1/auth/magic-link/") or path == "/api/v1/auth/logout":
             return await call_next(request)
+        if path.startswith("/v1/") or path.startswith("/api/eval") or path.startswith("/api/v1/tomato"):
+            return await call_next(request)
 
         # Bearer-authenticated API clients are not vulnerable to browser CSRF the way
         # cookie-only sessions are (also allows server-side OAuth token exchange).

@@ -9,7 +9,7 @@ export function resolveBffV1Segments(
   if (s.length === 0) {
     return null;
   }
-  if (s[0] !== "applications") {
+  if (s[0] !== "applications" && s[0] !== "tomato") {
     return null;
   }
   return s;

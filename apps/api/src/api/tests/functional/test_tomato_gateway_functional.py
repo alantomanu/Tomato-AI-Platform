@@ -1,0 +1,141 @@
+"""Tomato gateway and eval-hook contract tests."""
+
+from __future__ import annotations
+
+import os
+
+import pytest
+from fastapi.testclient import TestClient
+
+from api.bootstrap.app_factory import create_app
+from api.bootstrap.dependencies import build_container
+from api.config.settings import reset_settings_cache
+from api.database import session as db_session
+from api.tests.minimal_settings import PYTEST_ONLY_JWT_SECRET_KEY, sample_api_settings
+
+pytestmark = pytest.mark.functional
+
+_LOCAL_DB = "postgresql+asyncpg://fsdp_user:fsdp_password@localhost:5432/fsdp_platform"
+_LOCAL_REDIS = "redis://127.0.0.1:6379/0"
+
+
+@pytest.fixture
+def tomato_api_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("API_ENVIRONMENT", "test")
+    monkeypatch.setenv("API_DATABASE_URL", os.getenv("API_DATABASE_URL") or _LOCAL_DB)
+    monkeypatch.setenv("API_REDIS_URL", os.getenv("API_REDIS_URL") or _LOCAL_REDIS)
+    monkeypatch.setenv("AUTH_JWT_SECRET_KEY", PYTEST_ONLY_JWT_SECRET_KEY)
+    monkeypatch.setenv("MESSAGING_REDIS_URL", os.getenv("MESSAGING_REDIS_URL") or _LOCAL_REDIS)
+    monkeypatch.setenv("MESSAGING_EVENT_BUS_DSN", os.getenv("MESSAGING_EVENT_BUS_DSN") or _LOCAL_REDIS)
+    monkeypatch.setenv("TOMATO_USE_FAKE_PROVIDERS", "1")
+    reset_settings_cache()
+    db_session._engine = None
+    db_session._session_factory = None
+    yield
+    reset_settings_cache()
+    db_session._engine = None
+    db_session._session_factory = None
+
+
+def _client() -> TestClient:
+    app = create_app(build_container(sample_api_settings()))
+    return TestClient(app)
+
+
+def test_eval_hooks_are_hidden_when_flag_is_off(
+    tomato_api_env: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("TOMATO_EVAL_HOOKS", raising=False)
+    with _client() as client:
+        response = client.get("/api/eval/providers")
+    assert response.status_code == 404
+
+
+def test_eval_providers_match_chaos_names(
+    tomato_api_env: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TOMATO_EVAL_HOOKS", "1")
+    with _client() as client:
+        response = client.get("/api/eval/providers")
+    assert response.status_code == 200
+    assert response.json() == {"providers": ["gemini", "groq"]}
+
+
+def test_gateway_rejects_missing_api_key(tomato_api_env: None) -> None:
+    with _client() as client:
+        response = client.post(
+            "/v1/chat/completions",
+            json={"model": "auto", "messages": [{"role": "user", "content": "hello"}]},
+        )
+    assert response.status_code == 401
+    assert response.json()["error"]["code"] == "missing_api_key"
+
+
+def test_eval_team_key_can_complete_chat(
+    tomato_api_env: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TOMATO_EVAL_HOOKS", "1")
+    monkeypatch.setenv("TOMATO_CHAOS_ENABLED", "1")
+    with _client() as client:
+        created = client.post("/api/eval/team", json={"rpm": 60, "budget_inr": 100})
+        assert created.status_code == 200, created.text
+        api_key = created.json()["api_key"]
+        assert api_key.startswith("tom_")
+        completion = client.post(
+            "/v1/chat/completions",
+            headers={"Authorization": f"Bearer {api_key}"},
+            json={"model": "auto", "messages": [{"role": "user", "content": "hello"}]},
+        )
+        assert completion.status_code == 200, completion.text
+        body = completion.json()
+        assert body["object"] == "chat.completion"
+        assert body["choices"][0]["message"]["role"] == "assistant"
+        chaos = client.post(
+            "/v1/chat/completions",
+            headers={
+                "Authorization": f"Bearer {api_key}",
+                "X-Tomato-Chaos": "fail-provider=groq",
+            },
+            json={"model": "auto", "messages": [{"role": "user", "content": "hello"}]},
+        )
+        assert chaos.status_code == 200, chaos.text
+        stream = client.post(
+            "/v1/chat/completions",
+            headers={"Authorization": f"Bearer {api_key}"},
+            json={
+                "model": "auto",
+                "stream": True,
+                "messages": [{"role": "user", "content": "hello"}],
+            },
+        )
+        assert stream.status_code == 200, stream.text
+        assert "text/event-stream" in stream.headers.get("content-type", "")
+        assert "data: [DONE]" in stream.text
+        tools = client.post(
+            "/v1/chat/completions",
+            headers={"Authorization": f"Bearer {api_key}"},
+            json={
+                "model": "auto",
+                "messages": [{"role": "user", "content": "refund ord_1001"}],
+                "tools": [
+                    {
+                        "type": "function",
+                        "function": {
+                            "name": "get_order_details",
+                            "parameters": {"type": "object", "properties": {}},
+                        },
+                    }
+                ],
+            },
+        )
+        assert tools.status_code == 200, tools.text
+        assert tools.json()["choices"][0]["finish_reason"] == "tool_calls"
+        models = client.get("/api/v1/tomato/models")
+        assert models.status_code == 200, models.text
+        payload = models.json()["models"]
+        assert payload
+        assert "quality_rank" in payload[0]
+        assert "input_price_per_million" in payload[0]
+        limits = client.get("/api/v1/tomato/provider-limits")
+        assert limits.status_code == 200, limits.text
+        assert "provider_limits" in limits.json()

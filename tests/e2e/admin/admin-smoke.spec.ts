@@ -23,4 +23,16 @@ test("admin shell routes load without runtime errors", async ({ page }) => {
   expect(appsRes?.ok()).toBeTruthy();
   await expect(page).toHaveURL(/\/applications$/);
   await expect(page.getByRole("heading", { name: "Applications" })).toBeVisible();
+
+  const teamsRes = await page.goto("/teams");
+  expect(teamsRes?.ok()).toBeTruthy();
+  await expect(page.getByRole("heading", { name: "Teams" })).toBeVisible();
+
+  const tracesRes = await page.goto("/traces");
+  expect(tracesRes?.ok()).toBeTruthy();
+  await expect(page.getByRole("heading", { name: "Traces" })).toBeVisible();
+
+  const usageRes = await page.goto("/usage");
+  expect(usageRes?.ok()).toBeTruthy();
+  await expect(page.getByRole("heading", { name: "Usage" })).toBeVisible();
 });

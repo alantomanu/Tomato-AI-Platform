@@ -19,6 +19,7 @@ describe("resolveBffV1Segments", () => {
       "applications",
       "app-1",
     ]);
+    expect(resolveBffV1Segments(["tomato", "teams"])).toEqual(["tomato", "teams"]);
   });
 
   it("rejects auth, admin, empty, and unknown roots", () => {

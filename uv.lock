@@ -23,6 +23,7 @@ members = [
     "infrastructure",
     "observability",
     "py-config",
+    "refund-api",
     "shared",
     "tomato-ai-platform",
     "worker",
@@ -1779,6 +1780,7 @@ dependencies = [
     { name = "eventing" },
     { name = "file-storage" },
     { name = "google-generativeai" },
+    { name = "httpx" },
     { name = "insightface" },
     { name = "jinja2" },
     { name = "livekit-api" },
@@ -1819,6 +1821,7 @@ requires-dist = [
     { name = "eventing", editable = "packages/eventing" },
     { name = "file-storage", editable = "packages/file-storage" },
     { name = "google-generativeai", specifier = ">=0.3.0" },
+    { name = "httpx", specifier = ">=0.26.0" },
     { name = "httpx", marker = "extra == 'dev'", specifier = ">=0.26.0" },
     { name = "insightface", specifier = ">=0.7.3" },
     { name = "jinja2", specifier = ">=3.1.0" },
@@ -3846,6 +3849,27 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/7b/7f/3759b1d0d72b7c92f0d70ffd9dc962b7b7b5ee74e135f9d7d8ab06b8a318/redis-7.4.0.tar.gz", hash = "sha256:64a6ea7bf567ad43c964d2c30d82853f8df927c5c9017766c55a1d1ed95d18ad", size = 4943913, upload-time = "2026-03-24T09:14:37.53Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/74/3a/95deec7db1eb53979973ebd156f3369a72732208d1391cd2e5d127062a32/redis-7.4.0-py3-none-any.whl", hash = "sha256:a9c74a5c893a5ef8455a5adb793a31bb70feb821c86eccb62eebef5a19c429ec", size = 409772, upload-time = "2026-03-24T09:14:35.968Z" },
+]
+
+[[package]]
+name = "refund-api"
+version = "0.1.0"
+source = { editable = "apps/refund-api" }
+dependencies = [
+    { name = "domain" },
+    { name = "fastapi" },
+    { name = "httpx" },
+    { name = "python-dotenv" },
+    { name = "uvicorn", extra = ["standard"] },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "domain", editable = "packages/domain" },
+    { name = "fastapi", specifier = ">=0.110.0" },
+    { name = "httpx", specifier = ">=0.26.0" },
+    { name = "python-dotenv", specifier = ">=1.0.0" },
+    { name = "uvicorn", extras = ["standard"], specifier = ">=0.27.0" },
 ]
 
 [[package]]

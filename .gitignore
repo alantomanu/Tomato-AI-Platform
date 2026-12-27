@@ -50,6 +50,7 @@ secrets/
 *.swp
 *.swo
 .cursor/
+.pnpm-store/
 *~
 
 # Python

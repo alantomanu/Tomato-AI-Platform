@@ -30,6 +30,7 @@ dependencies = [
     "ai-services",
     "livekit-api>=1.1.0",
     "observability",
+    "httpx>=0.26.0",
 ]
 
 [project.optional-dependencies]

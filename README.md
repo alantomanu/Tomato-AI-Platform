@@ -1,5 +1,10 @@
 # Tomato AI Platform
 
+Hackathon build of Tomato's internal LLM gateway, control plane, evals, tracing, and refund-resolution agent.
+
+**Living brief and decisions:** [docs/hackathon/CONTEXT.md](./docs/hackathon/CONTEXT.md)  
+**Agent protocol:** [AGENTS.md](./AGENTS.md)
+
 Admin dashboard and API for Tomato AI.
 
 ## Requirements

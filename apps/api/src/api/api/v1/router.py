@@ -2,6 +2,7 @@
 
 from fastapi import APIRouter
 
+from api.api.tomato_control import router as tomato_control_router
 from api.wiring.v1_applications_router import create_applications_router
 from api.wiring.v1_oauth_router import create_oauth_router
 
@@ -24,5 +25,6 @@ def build_api_v1_router(prefix: str) -> APIRouter:
 
     router.include_router(create_oauth_router())
     router.include_router(create_applications_router())
+    router.include_router(tomato_control_router)
 
     return router

@@ -1,0 +1,424 @@
+"""SQLAlchemy read/write helpers for Tomato dashboard, policies, and eval hooks."""
+
+from __future__ import annotations
+
+from datetime import date
+from decimal import Decimal
+from typing import Any
+from uuid import UUID, uuid4
+
+from application.tomato.ports import TeamLimitPolicy
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from infrastructure.database.tomato_models import (
+    ModelPricing,
+    Provider,
+    ProviderModel,
+    ProviderRateLimit,
+    RequestTrace,
+    RoutingPolicy,
+    Team,
+    TeamBudget,
+    TeamGuardrail,
+    TeamRateLimit,
+    UsageRecord,
+)
+
+
+class SqlAlchemyPolicyRepository:
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    async def get_limits(self, team_id: UUID, api_key_id: UUID) -> TeamLimitPolicy:
+        team_limit = await self._session.scalar(
+            select(TeamRateLimit).where(
+                TeamRateLimit.team_id == team_id,
+                TeamRateLimit.api_key_id.is_(None),
+            )
+        )
+        key_limit = await self._session.scalar(
+            select(TeamRateLimit).where(TeamRateLimit.api_key_id == api_key_id)
+        )
+        budget = await self._session.scalar(
+            select(TeamBudget)
+            .where(TeamBudget.team_id == team_id, TeamBudget.status == "active")
+            .order_by(TeamBudget.created_at.desc())
+        )
+        monthly = None
+        token_limit = None
+        enforcement = "hard"
+        if budget is not None:
+            token_limit = budget.token_limit
+            enforcement = budget.enforcement_type
+            if budget.budget_amount is not None:
+                amount = Decimal(str(budget.budget_amount))
+                monthly = amount if budget.currency == "INR" else amount * Decimal("83.0")
+        return TeamLimitPolicy(
+            team_rpm=team_limit.requests_per_minute if team_limit else None,
+            key_rpm=key_limit.requests_per_minute if key_limit else None,
+            monthly_budget_inr=monthly,
+            token_limit=token_limit,
+            enforcement_type=enforcement,
+        )
+
+
+class SqlAlchemyEvalRepository:
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    async def apply_eval_limits(
+        self,
+        team_id: UUID,
+        *,
+        rpm: int | None,
+        budget_inr: Decimal | None,
+        blocked_topics: list[str] | None,
+    ) -> None:
+        if rpm:
+            self._session.add(TeamRateLimit(id=uuid4(), team_id=team_id, requests_per_minute=rpm))
+        if budget_inr is not None:
+            self._session.add(
+                TeamBudget(
+                    id=uuid4(),
+                    team_id=team_id,
+                    budget_name="eval",
+                    period_type="monthly",
+                    budget_amount=budget_inr,
+                    currency="INR",
+                    start_date=date.today(),
+                    enforcement_type="hard",
+                    status="active",
+                )
+            )
+        if blocked_topics:
+            self._session.add(
+                TeamGuardrail(
+                    id=uuid4(),
+                    team_id=team_id,
+                    is_blocked_topics_enabled=True,
+                    configuration={"blocked_topics": blocked_topics},
+                )
+            )
+        await self._session.flush()
+
+    async def list_active_provider_slugs(self) -> list[str]:
+        rows = (
+            await self._session.scalars(
+                select(Provider.slug).where(Provider.status == "active").order_by(Provider.slug)
+            )
+        ).all()
+        return list(rows)
+
+
+class SqlAlchemyDashboardRepository:
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    async def overview(self) -> dict[str, Any]:
+        request_count = int(await self._session.scalar(select(func.count()).select_from(RequestTrace)) or 0)
+        error_count = int(
+            await self._session.scalar(
+                select(func.count()).select_from(RequestTrace).where(RequestTrace.request_status == "failed")
+            )
+            or 0
+        )
+        tokens = int(
+            await self._session.scalar(select(func.coalesce(func.sum(UsageRecord.total_tokens), 0))) or 0
+        )
+        spend = await self._session.scalar(select(func.coalesce(func.sum(UsageRecord.total_cost_inr), 0)))
+        latencies = (
+            await self._session.scalars(
+                select(RequestTrace.total_latency_ms)
+                .where(RequestTrace.total_latency_ms.is_not(None))
+                .order_by(RequestTrace.total_latency_ms.asc())
+                .limit(2000)
+            )
+        ).all()
+        values = [int(item) for item in latencies if item is not None]
+        return {
+            "request_count": request_count,
+            "error_count": error_count,
+            "success_count": max(request_count - error_count, 0),
+            "total_tokens": tokens,
+            "spend_inr": str(spend or 0),
+            "error_rate": (error_count / request_count) if request_count else 0,
+            "p50_latency_ms": _percentile(values, 50),
+            "p95_latency_ms": _percentile(values, 95),
+        }
+
+    async def list_providers(self) -> list[dict[str, Any]]:
+        rows = (await self._session.scalars(select(Provider).order_by(Provider.slug))).all()
+        return [
+            {
+                "id": str(row.id),
+                "name": row.name,
+                "slug": row.slug,
+                "status": row.status,
+                "credential_ref": row.credential_ref,
+            }
+            for row in rows
+        ]
+
+    async def list_models(self) -> list[dict[str, Any]]:
+        rows = (await self._session.scalars(select(ProviderModel))).all()
+        if not rows:
+            return []
+        providers = {
+            row.id: row
+            for row in (await self._session.scalars(select(Provider))).all()
+        }
+        pricing_rows = (
+            await self._session.scalars(
+                select(ModelPricing).where(ModelPricing.effective_to.is_(None))
+            )
+        ).all()
+        pricing_by_model = {row.model_id: row for row in pricing_rows}
+        result: list[dict[str, Any]] = []
+        for model in rows:
+            provider = providers.get(model.provider_id)
+            pricing = pricing_by_model.get(model.id)
+            meta = model.record_metadata or {}
+            result.append(
+                {
+                    "id": str(model.id),
+                    "provider": provider.slug if provider else "",
+                    "model_name": model.model_name,
+                    "display_name": model.display_name,
+                    "status": model.status,
+                    "is_streaming_supported": model.is_streaming_supported,
+                    "is_tools_supported": model.is_tools_supported,
+                    "is_json_mode_supported": model.is_json_mode_supported,
+                    "quality_rank": int(meta.get("quality_rank") or 50),
+                    "latency_rank": int(meta.get("latency_rank") or 50),
+                    "input_price_per_million": (
+                        str(pricing.input_price_per_million) if pricing else None
+                    ),
+                    "output_price_per_million": (
+                        str(pricing.output_price_per_million) if pricing else None
+                    ),
+                    "currency": pricing.currency if pricing else None,
+                }
+            )
+        return result
+
+    async def list_provider_limits(self) -> list[dict[str, Any]]:
+        rows = (await self._session.scalars(select(ProviderRateLimit))).all()
+        providers = {
+            row.id: row
+            for row in (await self._session.scalars(select(Provider))).all()
+        }
+        models = {
+            row.id: row
+            for row in (await self._session.scalars(select(ProviderModel))).all()
+        }
+        return [
+            {
+                "id": str(row.id),
+                "provider": providers[row.provider_id].slug if row.provider_id in providers else "",
+                "model_name": models[row.model_id].model_name if row.model_id in models else None,
+                "requests_per_minute": row.requests_per_minute,
+                "requests_per_day": row.requests_per_day,
+                "tokens_per_minute": row.tokens_per_minute,
+                "max_concurrent_requests": row.max_concurrent_requests,
+                "configuration_source": row.configuration_source,
+            }
+            for row in rows
+        ]
+
+    async def upsert_provider_limit(
+        self,
+        *,
+        provider_slug: str,
+        model_name: str | None,
+        requests_per_minute: int | None,
+        requests_per_day: int | None,
+        tokens_per_minute: int | None,
+        max_concurrent_requests: int | None,
+    ) -> dict[str, Any] | None:
+        provider = await self._session.scalar(select(Provider).where(Provider.slug == provider_slug))
+        if provider is None:
+            return None
+        model = None
+        if model_name:
+            model = await self._session.scalar(
+                select(ProviderModel).where(
+                    ProviderModel.provider_id == provider.id,
+                    ProviderModel.model_name == model_name,
+                )
+            )
+            if model is None:
+                return None
+        model_filter = (
+            ProviderRateLimit.model_id == model.id
+            if model is not None
+            else ProviderRateLimit.model_id.is_(None)
+        )
+        existing = await self._session.scalar(
+            select(ProviderRateLimit).where(
+                ProviderRateLimit.provider_id == provider.id,
+                model_filter,
+            )
+        )
+        if existing is None:
+            existing = ProviderRateLimit(
+                id=uuid4(),
+                provider_id=provider.id,
+                model_id=model.id if model else None,
+                configuration_source="manual",
+            )
+            self._session.add(existing)
+        existing.requests_per_minute = requests_per_minute
+        existing.requests_per_day = requests_per_day
+        existing.tokens_per_minute = tokens_per_minute
+        existing.max_concurrent_requests = max_concurrent_requests
+        existing.configuration_source = "manual"
+        await self._session.flush()
+        return {
+            "id": str(existing.id),
+            "provider": provider.slug,
+            "model_name": model.model_name if model else None,
+            "requests_per_minute": existing.requests_per_minute,
+            "requests_per_day": existing.requests_per_day,
+            "tokens_per_minute": existing.tokens_per_minute,
+            "max_concurrent_requests": existing.max_concurrent_requests,
+            "configuration_source": existing.configuration_source,
+        }
+
+    async def list_traces(self, limit: int = 50) -> list[dict[str, Any]]:
+        rows = (
+            await self._session.scalars(
+                select(RequestTrace).order_by(RequestTrace.created_at.desc()).limit(limit)
+            )
+        ).all()
+        return [
+            {
+                "id": str(row.id),
+                "request_id": row.request_id,
+                "team_id": str(row.team_id),
+                "requested_model": row.requested_model,
+                "status": row.request_status,
+                "latency_ms": row.total_latency_ms,
+                "fallback": row.is_fallback_used,
+                "streaming": row.is_streaming,
+                "created_at": row.created_at.isoformat() if row.created_at else None,
+            }
+            for row in rows
+        ]
+
+    async def list_usage(self, limit: int = 50) -> list[dict[str, Any]]:
+        rows = (
+            await self._session.scalars(
+                select(UsageRecord).order_by(UsageRecord.created_at.desc()).limit(limit)
+            )
+        ).all()
+        return [
+            {
+                "id": str(row.id),
+                "team_id": str(row.team_id),
+                "total_tokens": row.total_tokens,
+                "total_cost_inr": str(row.total_cost_inr or 0),
+                "usage_source": row.usage_source,
+            }
+            for row in rows
+        ]
+
+    async def set_provider_status(self, slug: str, status: str) -> bool:
+        row = await self._session.scalar(select(Provider).where(Provider.slug == slug))
+        if row is None:
+            return False
+        row.status = status
+        await self._session.flush()
+        return True
+
+    async def set_model_status(self, model_id: UUID, status: str) -> bool:
+        row = await self._session.get(ProviderModel, model_id)
+        if row is None:
+            return False
+        row.status = status
+        await self._session.flush()
+        return True
+
+    async def set_team_routing_strategy(self, team_id: UUID, strategy: str) -> dict[str, Any] | None:
+        team = await self._session.get(Team, team_id)
+        if team is None:
+            return None
+        policy = None
+        if team.default_routing_policy_id:
+            policy = await self._session.get(RoutingPolicy, team.default_routing_policy_id)
+        if policy is None:
+            policy = await self._session.scalar(
+                select(RoutingPolicy).where(
+                    RoutingPolicy.team_id == team_id,
+                    RoutingPolicy.is_default.is_(True),
+                )
+            )
+        if policy is None:
+            return None
+        policy.strategy = strategy
+        await self._session.flush()
+        return {"team_id": str(team_id), "strategy": policy.strategy, "policy_id": str(policy.id)}
+
+    async def upsert_team_limits(
+        self,
+        team_id: UUID,
+        *,
+        rpm: int | None,
+        budget_inr: Decimal | None,
+        token_limit: int | None,
+    ) -> dict[str, Any]:
+        if rpm is not None:
+            existing = await self._session.scalar(
+                select(TeamRateLimit).where(
+                    TeamRateLimit.team_id == team_id,
+                    TeamRateLimit.api_key_id.is_(None),
+                )
+            )
+            if existing is None:
+                self._session.add(
+                    TeamRateLimit(id=uuid4(), team_id=team_id, requests_per_minute=rpm)
+                )
+            else:
+                existing.requests_per_minute = rpm
+        if budget_inr is not None or token_limit is not None:
+            budget = await self._session.scalar(
+                select(TeamBudget).where(TeamBudget.team_id == team_id, TeamBudget.status == "active")
+            )
+            if budget is None:
+                self._session.add(
+                    TeamBudget(
+                        id=uuid4(),
+                        team_id=team_id,
+                        budget_name="default",
+                        period_type="monthly",
+                        budget_amount=budget_inr,
+                        token_limit=token_limit,
+                        currency="INR",
+                        start_date=date.today(),
+                        enforcement_type="hard",
+                        status="active",
+                    )
+                )
+            else:
+                if budget_inr is not None:
+                    budget.budget_amount = budget_inr
+                if token_limit is not None:
+                    budget.token_limit = token_limit
+        await self._session.flush()
+        return await self.get_team_limits_view(team_id)
+
+    async def get_team_limits_view(self, team_id: UUID) -> dict[str, Any]:
+        limits = await SqlAlchemyPolicyRepository(self._session).get_limits(team_id, team_id)
+        return {
+            "team_id": str(team_id),
+            "rpm": limits.team_rpm,
+            "budget_inr": str(limits.monthly_budget_inr) if limits.monthly_budget_inr is not None else None,
+            "token_limit": limits.token_limit,
+        }
+
+
+def _percentile(sorted_values: list[int], percentile: int) -> int | None:
+    if not sorted_values:
+        return None
+    index = min(len(sorted_values) - 1, max(0, int(round((percentile / 100) * (len(sorted_values) - 1)))))
+    return sorted_values[index]

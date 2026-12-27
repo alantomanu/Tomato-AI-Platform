@@ -1,6 +1,9 @@
 /** Maps URL segments to human-readable labels (admin IA). */
 export const ROUTE_SEGMENT_LABELS: Record<string, string> = {
   applications: "Applications",
+  teams: "Teams",
+  traces: "Traces",
+  usage: "Usage",
 };
 
 function looksLikeOpaqueId(segment: string): boolean {
@@ -28,6 +31,17 @@ export function buildBreadcrumbsFromPath(pathname: string): BreadcrumbItem[] {
 
   if (segments.length === 0) {
     return [{ label: "Dashboard" }];
+  }
+
+  if (["applications", "teams", "traces", "usage"].includes(segments[0] ?? "")) {
+    const root = segments[0] ?? "";
+    const rootLabel = ROUTE_SEGMENT_LABELS[root] ?? root;
+    if (segments.length === 1) {
+      return [
+        { label: "Dashboard", href: "/" },
+        { label: rootLabel },
+      ];
+    }
   }
 
   if (segments[0] === "applications") {

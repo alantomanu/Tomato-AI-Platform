@@ -8,6 +8,7 @@
     "db:migrate": "cd apps/api && uv run alembic upgrade head",
     "dev:api": "pnpm run db:migrate && cd apps/api && uv run uvicorn api.main:app --reload --reload-dir src --reload-dir ../../packages/infrastructure/src --reload-dir ../../packages/application/src --reload-dir ../../packages/domain/src --port 8000",
     "dev:worker": "pnpm run db:migrate && cd apps/worker && uv run python -m worker.main",
+    "dev:refund": "cd apps/refund-api && uv run uvicorn refund_api.main:app --reload --port 8010",
     "build": "pnpm -r build",
     "lint": "pnpm -r lint",
     "format": "prettier --check .",

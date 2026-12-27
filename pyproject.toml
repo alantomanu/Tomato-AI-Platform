@@ -29,6 +29,7 @@ infra-reset = "devtools.infra_cli:infra_reset"
 members = [
     "apps/api",
     "apps/worker",
+    "apps/refund-api",
     "packages/config",
     "packages/shared",
     "packages/domain",

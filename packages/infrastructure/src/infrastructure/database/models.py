@@ -424,3 +424,7 @@ class EmailDeliveryTracking(Base):
     def __repr__(self) -> str:
         return f"<EmailDeliveryTracking(id={self.id}, event_id={self.event_id}, recipient={self.recipient}, status={self.status})>"
 
+
+# Register Tomato gateway tables on the shared metadata.
+import infrastructure.database.tomato_models as tomato_models  # noqa: E402, F401
+

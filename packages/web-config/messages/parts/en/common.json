@@ -11,6 +11,9 @@
     "search_short": "Search…",
     "client_secret": "Client secret",
     "page_dashboard": "Dashboard",
-    "page_applications": "Applications"
+    "page_applications": "Applications",
+    "page_teams": "Teams",
+    "page_traces": "Traces",
+    "page_usage": "Usage"
   }
 }
