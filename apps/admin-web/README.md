@@ -1,6 +1,6 @@
-# Admin web (`@fsdp/admin-web`)
+# Admin web
 
-Next.js admin portal for Tomato AI: dashboard and Applications (client credentials).
+Next.js operator dashboard for Tomato AI Platform: teams, keys, budgets, routing, traces, usage, prompts, and evals.
 
 ```bash
 pnpm --filter @fsdp/admin-web dev

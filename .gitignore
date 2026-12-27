@@ -75,6 +75,15 @@ next-env.d.ts
 
 # Logs
 *.log
+logs/
+tests/logs/
+apps/api/tests/logs/
+apps/admin-web/.next/dev/logs/
+
+# Local development notes kept off the public repo
+docs/hackathon/
+AGENTS.md
+docs/database/
 
 # OS
 Thumbs.db
