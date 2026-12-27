@@ -32,13 +32,18 @@ const nextConfig = {
       },
       {
         source: '/api-applications',
-        destination: '/applications',
-        permanent: true,
+        destination: '/',
+        permanent: false,
       },
       {
         source: '/api-applications/:path*',
-        destination: '/applications/:path*',
-        permanent: true,
+        destination: '/',
+        permanent: false,
+      },
+      {
+        source: '/applications/:path*',
+        destination: '/',
+        permanent: false,
       },
     ];
   },

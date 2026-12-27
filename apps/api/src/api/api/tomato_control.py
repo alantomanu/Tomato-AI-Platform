@@ -8,7 +8,7 @@ from uuid import UUID
 from application.tomato.dashboard import TomatoDashboard
 from application.tomato.teams import TeamManagement
 from domain.tomato.errors import TomatoValidationError
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from api.tomato.runtime import tomato_settings
@@ -238,11 +238,48 @@ async def update_model(
 @router.get("/traces")
 async def list_traces(
     dashboard: Annotated[TomatoDashboard, Depends(get_dashboard)],
-    request_id: str | None = None,
+    request_id: str | None = Query(default=None, max_length=200),
+    q: str | None = Query(default=None, max_length=150),
+    team_id: UUID | None = None,
+    provider: str | None = Query(default=None, max_length=50),
+    status: str | None = Query(default=None, max_length=20),
+    cache_hit: bool | None = None,
+    fallback: bool | None = None,
+    sort: str = Query(default="newest", max_length=32),
+    limit: int | None = Query(default=None, ge=1, le=100),
 ) -> dict:
-    return await dashboard.traces(request_id=request_id)
+    try:
+        return await dashboard.traces(
+            request_id=request_id,
+            search=q,
+            team_id=team_id,
+            provider=provider,
+            status=status,
+            cache_hit=cache_hit,
+            fallback=fallback,
+            sort=sort,
+            limit=limit,
+        )
+    except TomatoValidationError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @router.get("/usage")
-async def list_usage(dashboard: Annotated[TomatoDashboard, Depends(get_dashboard)]) -> dict:
-    return await dashboard.usage()
+async def list_usage(
+    dashboard: Annotated[TomatoDashboard, Depends(get_dashboard)],
+    q: str | None = Query(default=None, max_length=150),
+    team_id: UUID | None = None,
+    usage_source: str | None = Query(default=None, max_length=32),
+    sort: str = Query(default="newest", max_length=32),
+    limit: int | None = Query(default=None, ge=1, le=50),
+) -> dict:
+    try:
+        return await dashboard.usage(
+            search=q,
+            team_id=team_id,
+            usage_source=usage_source,
+            sort=sort,
+            limit=limit,
+        )
+    except TomatoValidationError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc

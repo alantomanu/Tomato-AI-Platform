@@ -1,0 +1,531 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Tomato refund agent</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <style>
+      :root {
+        --surface: #f9fafb;
+        --panel: #ffffff;
+        --muted-fill: #f3f4f6;
+        --text: #111827;
+        --muted: #6b7280;
+        --line: #e5e7eb;
+        --primary: #016bae;
+        --cta: #d64000;
+        --success: #10b981;
+        --warning: #f59e0b;
+        --error: #dc2626;
+        --shadow: 0 1px 2px rgba(17, 24, 39, 0.06);
+      }
+
+      * { box-sizing: border-box; }
+
+      html, body {
+        margin: 0;
+        height: 100%;
+        background: var(--surface);
+        color: var(--text);
+        font-family: Manrope, sans-serif;
+      }
+
+      .app {
+        display: flex;
+        height: 100dvh;
+        flex-direction: column;
+        overflow: hidden;
+      }
+
+      .topbar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+        padding: 16px;
+        border-bottom: 1px solid var(--line);
+        background: var(--panel);
+      }
+
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        min-width: 0;
+      }
+
+      .mark {
+        display: grid;
+        width: 40px;
+        height: 40px;
+        place-items: center;
+        border-radius: 12px;
+        background: var(--primary);
+        color: #fff;
+        font-size: 14px;
+        font-weight: 700;
+      }
+
+      h1 {
+        margin: 0;
+        font-size: 18px;
+        line-height: 1.3;
+      }
+
+      .subtitle {
+        margin: 4px 0 0;
+        color: var(--muted);
+        font-size: 13px;
+      }
+
+      .pill {
+        display: none;
+        flex-shrink: 0;
+        padding: 6px 10px;
+        border-radius: 999px;
+        background: #e8f3fa;
+        color: var(--primary);
+        font-size: 12px;
+        font-weight: 600;
+      }
+
+      main {
+        display: flex;
+        width: min(960px, 100%);
+        min-height: 0;
+        flex: 1;
+        flex-direction: column;
+        gap: 16px;
+        margin: 0 auto;
+        padding: 16px;
+      }
+
+      .orders {
+        display: flex;
+        gap: 12px;
+        overflow-x: auto;
+        padding-bottom: 4px;
+        scroll-snap-type: x mandatory;
+      }
+
+      .order {
+        min-width: 16rem;
+        flex: 0 0 16rem;
+        scroll-snap-align: start;
+      }
+
+      .order {
+        display: flex;
+        width: 100%;
+        flex-direction: column;
+        gap: 8px;
+        padding: 16px;
+        border: 1px solid var(--line);
+        border-radius: 16px;
+        background: var(--panel);
+        box-shadow: var(--shadow);
+        color: inherit;
+        text-align: left;
+        cursor: pointer;
+      }
+
+      .order:hover,
+      .order:focus-visible {
+        border-color: var(--primary);
+        outline: none;
+      }
+
+      .order-top {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+      }
+
+      .order-id {
+        font-size: 14px;
+        font-weight: 700;
+      }
+
+      .amount {
+        color: var(--muted);
+        font-size: 13px;
+        font-variant-numeric: tabular-nums;
+      }
+
+      .status {
+        display: inline-flex;
+        width: fit-content;
+        padding: 4px 8px;
+        border-radius: 999px;
+        font-size: 12px;
+        font-weight: 600;
+      }
+
+      .status.ok { background: #ecfdf5; color: #047857; }
+      .status.warn { background: #fffbeb; color: #b45309; }
+      .status.bad { background: #fef2f2; color: #b91c1c; }
+
+      .hint {
+        margin: 0;
+        color: var(--muted);
+        font-size: 13px;
+        line-height: 1.4;
+      }
+
+      .chat {
+        display: flex;
+        min-height: 0;
+        flex: 1;
+        flex-direction: column;
+        overflow: hidden;
+        border: 1px solid var(--line);
+        border-radius: 20px;
+        background: var(--panel);
+        box-shadow: var(--shadow);
+      }
+
+      .log {
+        display: flex;
+        flex: 1;
+        flex-direction: column;
+        gap: 12px;
+        overflow-y: auto;
+        padding: 16px;
+      }
+
+      .empty {
+        margin: auto;
+        max-width: 28rem;
+        color: var(--muted);
+        text-align: center;
+      }
+
+      .empty strong {
+        display: block;
+        margin-bottom: 8px;
+        color: var(--text);
+        font-size: 16px;
+      }
+
+      .bubble {
+        display: flex;
+        max-width: 86%;
+        flex-direction: column;
+        gap: 4px;
+      }
+
+      .bubble.user { align-self: flex-end; }
+      .bubble.agent,
+      .bubble.error { align-self: flex-start; }
+
+      .who {
+        margin: 0;
+        color: var(--muted);
+        font-size: 12px;
+        font-weight: 600;
+      }
+
+      .bubble.user .who { text-align: right; }
+
+      .text {
+        margin: 0;
+        padding: 12px 14px;
+        border-radius: 16px;
+        line-height: 1.5;
+        white-space: pre-wrap;
+        word-break: break-word;
+      }
+
+      .text p { margin: 0 0 8px; }
+      .text p:last-child { margin-bottom: 0; }
+      .text ul { margin: 0 0 8px; padding-left: 18px; }
+      .text li { margin: 0 0 4px; }
+      .text strong { font-weight: 700; }
+      .text code {
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 0.92em;
+      }
+
+      .bubble.user .text {
+        border-bottom-right-radius: 6px;
+        background: var(--primary);
+        color: #fff;
+      }
+
+      .bubble.agent .text {
+        border-bottom-left-radius: 6px;
+        background: var(--muted-fill);
+      }
+
+      .bubble.error .text {
+        border: 1px solid #fecaca;
+        background: #fef2f2;
+        color: #991b1b;
+      }
+
+      .meta {
+        margin: 0;
+        color: var(--muted);
+        font-size: 11px;
+      }
+
+      .composer {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        padding: 12px;
+        border-top: 1px solid var(--line);
+        background: var(--panel);
+      }
+
+      form {
+        display: flex;
+        gap: 8px;
+      }
+
+      label.sr-only {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip: rect(0, 0, 0, 0);
+      }
+
+      input {
+        flex: 1;
+        min-width: 0;
+        height: 48px;
+        padding: 0 16px;
+        border: 1px solid #d1d5db;
+        border-radius: 14px;
+        background: #fff;
+        color: var(--text);
+        font: inherit;
+      }
+
+      input:focus {
+        border-color: var(--primary);
+        outline: 2px solid #cfe6f5;
+      }
+
+      button.send {
+        height: 48px;
+        padding: 0 18px;
+        border: 0;
+        border-radius: 14px;
+        background: var(--cta);
+        color: #fff;
+        font: inherit;
+        font-weight: 700;
+        cursor: pointer;
+      }
+
+      button.send:disabled {
+        cursor: wait;
+        opacity: 0.7;
+      }
+
+      .footnote {
+        margin: 0;
+        color: var(--muted);
+        font-size: 12px;
+      }
+
+      @media (min-width: 640px) {
+        .topbar, main { padding-left: 24px; padding-right: 24px; }
+        h1 { font-size: 20px; }
+        .pill { display: inline-flex; align-items: center; }
+        .orders {
+          display: grid;
+          grid-template-columns: repeat(3, minmax(0, 1fr));
+          overflow: visible;
+        }
+        .order { min-width: 0; flex: initial; }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="app">
+      <header class="topbar">
+        <div class="brand">
+          <div class="mark" aria-hidden="true">TA</div>
+          <div>
+            <h1>Tomato refund agent</h1>
+            <p class="subtitle">Ask about a mock order. Every model call goes through the Tomato gateway.</p>
+          </div>
+        </div>
+        <span class="pill">Reference app</span>
+      </header>
+      <main>
+        <section class="orders" aria-label="Mock orders">
+          <button class="order" type="button" data-prompt="Can I refund ord_1001?">
+            <div class="order-top">
+              <span class="order-id">ord_1001</span>
+              <span class="amount">₹1,299.00</span>
+            </div>
+            <span class="status ok">Delivered · refundable</span>
+            <p class="hint">Inside the refund window. Ask the agent to check eligibility.</p>
+          </button>
+          <button class="order" type="button" data-prompt="Can I refund ord_1002?">
+            <div class="order-top">
+              <span class="order-id">ord_1002</span>
+              <span class="amount">₹499.00</span>
+            </div>
+            <span class="status bad">Already refunded</span>
+            <p class="hint">The agent should refuse a second refund on this order.</p>
+          </button>
+          <button class="order" type="button" data-prompt="Can I refund ord_1003?">
+            <div class="order-top">
+              <span class="order-id">ord_1003</span>
+              <span class="amount">₹899.00</span>
+            </div>
+            <span class="status warn">Shipped · not delivered</span>
+            <p class="hint">Refunds start after delivery. Use this to test a decline.</p>
+          </button>
+        </section>
+        <section class="chat" aria-label="Refund conversation">
+          <div class="log" id="log" role="log" aria-live="polite">
+            <div class="empty" id="empty">
+              <strong>Start with an order</strong>
+              Choose a mock order above, or type a question such as “Can I refund ord_1001?”
+            </div>
+          </div>
+          <div class="composer">
+            <form id="chat">
+              <label class="sr-only" for="message">Message</label>
+              <input
+                id="message"
+                name="message"
+                maxlength="2000"
+                placeholder="Can I refund ord_1001?"
+                autocomplete="off"
+                required
+              />
+              <button class="send" id="send" type="submit">Send</button>
+            </form>
+            <p class="footnote">Replies can take a few seconds while the gateway calls a provider.</p>
+          </div>
+        </section>
+      </main>
+    </div>
+    <script>
+      const log = document.getElementById("log");
+      const empty = document.getElementById("empty");
+      const form = document.getElementById("chat");
+      const input = document.getElementById("message");
+      const send = document.getElementById("send");
+      let sessionId = null;
+      let pending = false;
+
+      function hideEmpty() {
+        if (empty) empty.remove();
+      }
+
+      function escapeHtml(value) {
+        return String(value)
+          .replaceAll("&", "&amp;")
+          .replaceAll("<", "&lt;")
+          .replaceAll(">", "&gt;")
+          .replaceAll('"', "&quot;")
+          .replaceAll("'", "&#39;");
+      }
+
+      function formatReply(value) {
+        const escaped = escapeHtml(value).replace(/\r\n/g, "\n");
+        const withMarks = escaped
+          .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
+          .replace(/`([^`]+)`/g, "<code>$1</code>");
+        const blocks = withMarks.split(/\n{2,}/).map((block) => {
+          const lines = block.split("\n");
+          if (lines.every((line) => /^[-*] /.test(line))) {
+            return "<ul>" + lines.map((line) => "<li>" + line.slice(2) + "</li>").join("") + "</ul>";
+          }
+          return "<p>" + lines.join("<br>") + "</p>";
+        });
+        return blocks.join("");
+      }
+
+      function addBubble(role, text, meta) {
+        hideEmpty();
+        const wrap = document.createElement("article");
+        wrap.className = "bubble " + role;
+        const who = document.createElement("p");
+        who.className = "who";
+        who.textContent = role === "user" ? "You" : role === "error" ? "Could not reply" : "Refund agent";
+        const body = document.createElement("div");
+        body.className = "text";
+        if (role === "user") {
+          body.textContent = text;
+        } else {
+          body.innerHTML = formatReply(text);
+        }
+        wrap.append(who, body);
+        if (meta) {
+          const detail = document.createElement("p");
+          detail.className = "meta";
+          detail.textContent = meta;
+          wrap.append(detail);
+        }
+        log.append(wrap);
+        log.scrollTop = log.scrollHeight;
+        return wrap;
+      }
+
+      function setPending(next) {
+        pending = next;
+        send.disabled = next;
+        input.disabled = next;
+        send.textContent = next ? "Sending…" : "Send";
+      }
+
+      document.querySelectorAll(".order").forEach((card) => {
+        card.addEventListener("click", () => {
+          input.value = card.getAttribute("data-prompt") || "";
+          input.focus();
+        });
+      });
+
+      form.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const message = input.value.trim();
+        if (!message || pending) return;
+        addBubble("user", message);
+        input.value = "";
+        const waiting = addBubble("agent", "Checking the order through the Tomato gateway…");
+        setPending(true);
+        try {
+          const response = await fetch("/chat", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ message, session_id: sessionId }),
+          });
+          const data = await response.json().catch(() => ({}));
+          waiting.remove();
+          if (!response.ok) {
+            addBubble("error", data.detail || "The refund agent could not complete this turn.");
+            return;
+          }
+          sessionId = data.session_id || sessionId;
+          addBubble(
+            "agent",
+            data.reply || "The agent returned an empty reply.",
+            data.request_id ? "Request " + data.request_id : "",
+          );
+        } catch (_error) {
+          waiting.remove();
+          addBubble("error", "The refund agent is unreachable. Check that the service is running.");
+        } finally {
+          setPending(false);
+          input.focus();
+        }
+      });
+    </script>
+  </body>
+</html>

@@ -1,11 +1,5 @@
-import type { Metadata } from "next";
-import { ApiApplicationsContainer } from "@/features/api-applications";
-
-export const metadata: Metadata = {
-  title: "Applications",
-  description: "Manage client credentials and application status.",
-};
+import { redirect } from "next/navigation";
 
 export default function ApplicationsPage() {
-  return <ApiApplicationsContainer />;
+  redirect("/");
 }

@@ -21,6 +21,7 @@ from application.tomato.authenticate import authenticate_bearer_key
 from application.tomato.complete_chat import CompleteChat
 from application.tomato.ports import (
     ApiKeyRecord,
+    CachedCompletion,
     CatalogueModel,
     GuardrailPolicy,
     ProviderQuota,
@@ -634,3 +635,131 @@ async def test_auto_skips_embedding_catalogue_model() -> None:
             chaos_provider=None,
         )
     assert exc.value.code == "model_unavailable"
+
+
+class _FixedEmbeddings:
+    async def embed(self, text: str, timeout_seconds: float) -> list[float]:
+        del text, timeout_seconds
+        return [0.1, 0.2, 0.3]
+
+
+class _ScopedMemoryCache:
+    def __init__(self) -> None:
+        self.rows: list[dict[str, object]] = []
+        self.lookups: list[dict[str, object]] = []
+
+    async def lookup(self, **kwargs):  # noqa: ANN003
+        self.lookups.append(kwargs)
+        for row in self.rows:
+            if row["team_id"] != kwargs["team_id"]:
+                continue
+            if row["cache_key"] == kwargs["cache_key"]:
+                return CachedCompletion(dict(row["response_payload"]), 1.0, row["id"])  # type: ignore[arg-type]
+            if (
+                row["requested_model"] == kwargs["requested_model"]
+                and row["response_format_digest"] == kwargs["response_format_digest"]
+                and row["prompt_version_id"] == kwargs["prompt_version_id"]
+            ):
+                return CachedCompletion(dict(row["response_payload"]), 0.99, row["id"])  # type: ignore[arg-type]
+        return None
+
+    async def store(self, **kwargs):  # noqa: ANN003
+        self.rows.append({**kwargs, "id": uuid4()})
+
+    async def hit_rate(self) -> dict[str, object]:
+        return {"cache_hits": 0, "cache_requests": 0, "cache_hit_rate": 0.0}
+
+
+@pytest.mark.asyncio
+async def test_semantic_cache_does_not_reuse_another_requested_model() -> None:
+    catalogue = _Catalogue()
+    cache = _ScopedMemoryCache()
+    groq = FakeChatProvider("groq", content="from-groq")
+    gemini = FakeChatProvider("gemini", content="from-gemini")
+    chat = CompleteChat(
+        catalogue=catalogue,  # type: ignore[arg-type]
+        providers={"gemini": gemini, "groq": groq},
+        limits=InMemoryLimitStore(),
+        circuits=InMemoryCircuitStore(),
+        queue=InMemoryTraceQueue(),
+        timeout_seconds=5,
+        enqueue_timeout_seconds=0.2,
+        max_retries=0,
+        chaos_enabled=True,
+        default_team_rpm=60,
+        default_key_rpm=60,
+        cache=cache,  # type: ignore[arg-type]
+        embeddings=_FixedEmbeddings(),
+    )
+    api_key = ApiKeyRecord(
+        id=uuid4(),
+        team_id=catalogue.team_id,
+        name="default",
+        key_prefix="tom_test",
+        key_hash="hash",
+        status="active",
+        team_status="active",
+    )
+    first = await chat.execute(
+        api_key=api_key,
+        request=ChatRequest(model="auto", messages=[ChatMessage(role="user", content="refund please")]),
+        request_id="req-cache-auto",
+        chaos_provider=None,
+    )
+    nearby = await chat.execute(
+        api_key=api_key,
+        request=ChatRequest(
+            model="auto",
+            messages=[ChatMessage(role="user", content="refund please now")],
+        ),
+        request_id="req-cache-auto-near",
+        chaos_provider=None,
+    )
+    explicit = await chat.execute(
+        api_key=api_key,
+        request=ChatRequest(
+            model="gemini-test",
+            messages=[ChatMessage(role="user", content="refund please now")],
+        ),
+        request_id="req-cache-explicit",
+        chaos_provider=None,
+    )
+    assert first["choices"][0]["message"]["content"] == "from-groq"
+    assert nearby["choices"][0]["message"]["content"] == "from-groq"
+    assert nearby["id"] == "req-cache-auto-near"
+    assert groq.calls == 1
+    assert explicit["choices"][0]["message"]["content"] == "from-gemini"
+    assert gemini.calls == 1
+    assert cache.lookups[1]["requested_model"] == "auto"
+    assert cache.lookups[-1]["requested_model"] == "gemini-test"
+
+
+@pytest.mark.asyncio
+async def test_complete_chat_hides_reasoning_and_reports_thinking_tokens() -> None:
+    chat, queue, api_key = _gateway()
+    groq = chat._providers["groq"]
+    groq.content = "<think>Plan the refund.</think>\nYes, ord_1001 is eligible."
+    groq_complete = groq.complete
+
+    async def complete_with_thinking(**kwargs):  # noqa: ANN003
+        result = await groq_complete(**kwargs)
+        result.thinking_tokens = 18
+        result.output_tokens = 24
+        return result
+
+    groq.complete = complete_with_thinking  # type: ignore[method-assign]
+    result = await chat.execute(
+        api_key=api_key,
+        request=ChatRequest(
+            model="groq-test",
+            messages=[ChatMessage(role="user", content="Can I refund ord_1001?")],
+        ),
+        request_id="req-hide-think",
+        chaos_provider=None,
+    )
+    assert result["choices"][0]["message"]["content"] == "Yes, ord_1001 is eligible."
+    assert result["usage"]["completion_tokens"] == 24
+    assert result["usage"]["completion_tokens_details"]["reasoning_tokens"] == 18
+    assert queue.events[0]["usage"]["thinking_tokens"] == 18
+    assert queue.events[0]["usage"]["input_tokens"] == 10
+

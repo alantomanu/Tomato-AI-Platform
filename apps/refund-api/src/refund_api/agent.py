@@ -8,6 +8,7 @@ import uuid
 from typing import Any
 
 import httpx
+from domain.tomato.reasoning import strip_reasoning_text
 
 from refund_api.orders import check_eligibility, get_order_details, initiate_refund
 
@@ -89,7 +90,10 @@ async def run_turn(session_id: str, user_message: str) -> dict[str, Any]:
                 "role": "system",
                 "content": (
                     "You are Tomato's refund assistant. Use tools for order facts. "
-                    "Never invent refunds. Explain clearly when a refund cannot start."
+                    "Never invent refunds. Explain clearly when a refund cannot start. "
+                    "Ask before initiating a refund. Call initiate_refund only after the customer confirms. "
+                    "Reply to the customer with only the final answer. "
+                    "Do not include planning, checks, or reasoning."
                 ),
             }
         ],
@@ -112,15 +116,16 @@ async def run_turn(session_id: str, user_message: str) -> dict[str, Any]:
             payload = response.json()
             message = ((payload.get("choices") or [{}])[0].get("message")) or {}
             tool_calls = message.get("tool_calls") or []
+            visible = strip_reasoning_text(message.get("content"))
             history.append(
                 {
                     "role": "assistant",
-                    "content": message.get("content"),
+                    "content": visible,
                     "tool_calls": tool_calls or None,
                 }
             )
             if not tool_calls:
-                text = str(message.get("content") or "")[:_MAX_OUTPUT_CHARS]
+                text = str(visible or "")[:_MAX_OUTPUT_CHARS]
                 return {"session_id": session_id, "request_id": request_id, "reply": text}
             for call in tool_calls:
                 function = call.get("function") or {}

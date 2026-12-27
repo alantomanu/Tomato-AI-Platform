@@ -8,13 +8,14 @@ from typing import Any
 from uuid import UUID, uuid4
 
 from application.tomato.ports import TeamLimitPolicy
-from sqlalchemy import func, select
+from sqlalchemy import exists, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from infrastructure.database.tomato_models import (
     BlockedTopic,
     ModelPricing,
     Provider,
+    ProviderAttempt,
     ProviderModel,
     ProviderRateLimit,
     RequestTrace,
@@ -26,6 +27,11 @@ from infrastructure.database.tomato_models import (
     UsageRecord,
 )
 from infrastructure.tomato.catalogue_seed import RETIRED_MODEL_NAMES
+
+
+def _like_contains(value: str) -> str:
+    escaped = value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    return f"%{escaped}%"
 
 
 class SqlAlchemyPolicyRepository:
@@ -331,16 +337,88 @@ class SqlAlchemyDashboardRepository:
             "configuration_source": existing.configuration_source,
         }
 
-    async def list_traces(self, limit: int = 100, request_id: str | None = None) -> list[dict[str, Any]]:
-        stmt = select(RequestTrace).order_by(RequestTrace.created_at.desc()).limit(limit)
+    async def list_traces(
+        self,
+        limit: int = 100,
+        request_id: str | None = None,
+        search: str | None = None,
+        team_id: UUID | None = None,
+        provider: str | None = None,
+        status: str | None = None,
+        cache_hit: bool | None = None,
+        fallback: bool | None = None,
+        sort: str = "newest",
+    ) -> list[dict[str, Any]]:
+        stmt = select(RequestTrace)
+        usage_totals = None
+        if sort in {"cost_desc", "tokens_desc"}:
+            usage_totals = (
+                select(
+                    UsageRecord.trace_id.label("trace_id"),
+                    func.coalesce(func.sum(UsageRecord.total_tokens), 0).label("tokens"),
+                    func.coalesce(func.sum(UsageRecord.total_cost_inr), 0).label("cost"),
+                )
+                .group_by(UsageRecord.trace_id)
+                .subquery()
+            )
+            stmt = stmt.outerjoin(usage_totals, usage_totals.c.trace_id == RequestTrace.id)
         if request_id:
-            stmt = select(RequestTrace).where(RequestTrace.request_id == request_id).limit(1)
+            stmt = stmt.where(RequestTrace.request_id == request_id)
+        if search:
+            pattern = _like_contains(search)
+            stmt = stmt.where(
+                or_(
+                    RequestTrace.request_id.ilike(pattern, escape="\\"),
+                    RequestTrace.requested_model.ilike(pattern, escape="\\"),
+                )
+            )
+        if team_id is not None:
+            stmt = stmt.where(RequestTrace.team_id == team_id)
+        if status:
+            stmt = stmt.where(RequestTrace.request_status == status)
+        if cache_hit is not None:
+            stmt = stmt.where(RequestTrace.is_cache_hit.is_(cache_hit))
+        if fallback is not None:
+            stmt = stmt.where(RequestTrace.is_fallback_used.is_(fallback))
+        if provider:
+            attempt_match = exists(
+                select(ProviderAttempt.id)
+                .join(Provider, Provider.id == ProviderAttempt.provider_id)
+                .where(
+                    ProviderAttempt.trace_id == RequestTrace.id,
+                    Provider.slug == provider,
+                )
+            )
+            model_match = exists(
+                select(ProviderModel.id)
+                .join(Provider, Provider.id == ProviderModel.provider_id)
+                .where(
+                    ProviderModel.id == RequestTrace.selected_model_id,
+                    Provider.slug == provider,
+                )
+            )
+            stmt = stmt.where(or_(attempt_match, model_match))
+        order = {
+            "newest": RequestTrace.created_at.desc(),
+            "oldest": RequestTrace.created_at.asc(),
+            "latency_desc": RequestTrace.total_latency_ms.desc().nulls_last(),
+            "latency_asc": RequestTrace.total_latency_ms.asc().nulls_last(),
+            "cost_desc": (
+                usage_totals.c.cost.desc().nulls_last()
+                if usage_totals is not None
+                else RequestTrace.created_at.desc()
+            ),
+            "tokens_desc": (
+                usage_totals.c.tokens.desc().nulls_last()
+                if usage_totals is not None
+                else RequestTrace.created_at.desc()
+            ),
+        }.get(sort, RequestTrace.created_at.desc())
+        stmt = stmt.order_by(order).limit(1 if request_id else limit)
         rows = (await self._session.scalars(stmt)).all()
         if not rows:
             return []
         trace_ids = [row.id for row in rows]
-        from infrastructure.database.tomato_models import ProviderAttempt
-
         attempts = (
             await self._session.scalars(
                 select(ProviderAttempt).where(ProviderAttempt.trace_id.in_(trace_ids))
@@ -416,21 +494,50 @@ class SqlAlchemyDashboardRepository:
             for team_id, amount, token_total in spend_rows
         ]
 
-    async def list_usage(self, limit: int = 50) -> list[dict[str, Any]]:
-        rows = (
-            await self._session.scalars(
-                select(UsageRecord).order_by(UsageRecord.created_at.desc()).limit(limit)
+    async def list_usage(
+        self,
+        limit: int = 50,
+        search: str | None = None,
+        team_id: UUID | None = None,
+        usage_source: str | None = None,
+        sort: str = "newest",
+    ) -> list[dict[str, Any]]:
+        stmt = select(UsageRecord, Team.name).join(Team, Team.id == UsageRecord.team_id)
+        if search:
+            pattern = _like_contains(search)
+            stmt = stmt.where(
+                or_(
+                    Team.name.ilike(pattern, escape="\\"),
+                    Team.slug.ilike(pattern, escape="\\"),
+                )
             )
-        ).all()
+        if team_id is not None:
+            stmt = stmt.where(UsageRecord.team_id == team_id)
+        if usage_source:
+            stmt = stmt.where(UsageRecord.usage_source == usage_source)
+        order = {
+            "newest": UsageRecord.created_at.desc(),
+            "oldest": UsageRecord.created_at.asc(),
+            "tokens_desc": UsageRecord.total_tokens.desc(),
+            "tokens_asc": UsageRecord.total_tokens.asc(),
+            "spend_desc": UsageRecord.total_cost_inr.desc(),
+            "spend_asc": UsageRecord.total_cost_inr.asc(),
+        }.get(sort, UsageRecord.created_at.desc())
+        rows = (await self._session.execute(stmt.order_by(order).limit(limit))).all()
         return [
             {
                 "id": str(row.id),
                 "team_id": str(row.team_id),
+                "team_name": team_name,
+                "input_tokens": row.input_tokens,
+                "output_tokens": row.output_tokens,
+                "thinking_tokens": row.thinking_tokens,
+                "visible_output_tokens": max(int(row.output_tokens) - int(row.thinking_tokens or 0), 0),
                 "total_tokens": row.total_tokens,
                 "total_cost_inr": str(row.total_cost_inr or 0),
                 "usage_source": row.usage_source,
             }
-            for row in rows
+            for row, team_name in rows
         ]
 
     async def set_provider_status(self, slug: str, status: str) -> bool:

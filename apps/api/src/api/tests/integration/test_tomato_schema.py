@@ -133,7 +133,7 @@ async def test_alembic_creates_tomato_schema_without_vector_index() -> None:
         index_defs = [row[0].lower() for row in indexes]
         assert not any("hnsw" in definition or "ivfflat" in definition for definition in index_defs)
         assert list(providers) == [("gemini", "GEMINI_API_KEY"), ("groq", "GROQ_API_KEY")]
-        assert revision.scalar_one() == "tomato002_provider_rpd"
+        assert revision.scalar_one() == "tomato007_thinking_tokens"
         assert pricing_exclusion.scalar_one() == 1
         assert rpd_column.scalar_one() == 1
     finally:

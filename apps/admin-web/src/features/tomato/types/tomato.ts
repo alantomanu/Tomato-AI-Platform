@@ -50,6 +50,23 @@ export interface TomatoTrace {
   cost_inr?: string;
 }
 
+export interface TomatoTraceQuery {
+  q?: string;
+  team_id?: string;
+  provider?: string;
+  status?: string;
+  cache_hit?: boolean;
+  fallback?: boolean;
+  sort?: string;
+}
+
+export interface TomatoUsageQuery {
+  q?: string;
+  team_id?: string;
+  usage_source?: string;
+  sort?: string;
+}
+
 export interface TomatoPromptVersion {
   id: string;
   version_number: number;
@@ -76,6 +93,28 @@ export interface TomatoEvalRun {
   dataset_id: string;
 }
 
+export interface TomatoEvalComparisonRow {
+  prompt_version_id: string | null;
+  model_id: string;
+  accuracy: number;
+  avg_latency_ms: number;
+  avg_cost: number;
+  cases: number;
+}
+
+export interface TomatoEvalRunDetail extends TomatoEvalRun {
+  comparison?: TomatoEvalComparisonRow[];
+  error_summary?: string | null;
+}
+
+export interface TomatoModel {
+  id?: string;
+  model_name: string;
+  provider_slug?: string;
+  status?: string;
+  is_embeddings_supported?: boolean;
+}
+
 export interface TomatoShadowReport {
   completed: number;
   match_rate: number;
@@ -84,6 +123,11 @@ export interface TomatoShadowReport {
 export interface TomatoUsageRow {
   id: string;
   team_id: string;
+  team_name?: string;
+  input_tokens?: number;
+  output_tokens?: number;
+  thinking_tokens?: number;
+  visible_output_tokens?: number;
   total_tokens: number;
   total_cost_inr: string;
   usage_source: string;

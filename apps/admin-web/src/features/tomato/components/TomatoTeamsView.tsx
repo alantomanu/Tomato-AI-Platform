@@ -2,12 +2,25 @@
 
 import { Button, ConfirmDialog, EmptyState, Input, Select, Spinner } from "@fsdp/ui";
 import { useTranslations } from "next-intl";
+import { useMemo, useState } from "react";
 import type { useTomatoTeamsController } from "@/features/tomato/hooks/useTomatoTeamsController";
 
 type Controller = ReturnType<typeof useTomatoTeamsController>;
 
 export function TomatoTeamsView({ controller }: { controller: Controller }) {
   const t = useTranslations("tomato");
+  const [query, setQuery] = useState("");
+
+  const filteredTeams = useMemo(() => {
+    const needle = query.trim().toLowerCase();
+    if (!needle) {
+      return controller.teams;
+    }
+    return controller.teams.filter((team) => {
+      const hay = `${team.name} ${team.slug} ${team.status}`.toLowerCase();
+      return hay.includes(needle);
+    });
+  }, [controller.teams, query]);
 
   if (controller.isLoading) {
     return (
@@ -18,8 +31,10 @@ export function TomatoTeamsView({ controller }: { controller: Controller }) {
     );
   }
 
+  const selectedTeam = controller.teams.find((row) => row.id === controller.selectedTeamId) ?? null;
+
   return (
-    <div className="space-y-6">
+    <div className="flex min-h-0 flex-1 flex-col gap-4">
       {controller.errorMessage ? (
         <p className="rounded-lg border border-error/40 bg-error/10 px-3 py-2 text-sm text-error" role="alert">
           {controller.errorMessage}
@@ -27,7 +42,7 @@ export function TomatoTeamsView({ controller }: { controller: Controller }) {
       ) : null}
 
       <form
-        className="flex flex-col gap-3 sm:flex-row sm:items-end"
+        className="flex shrink-0 flex-col gap-3 sm:flex-row sm:items-end"
         onSubmit={(event) => {
           event.preventDefault();
           void controller.createTeam();
@@ -41,7 +56,7 @@ export function TomatoTeamsView({ controller }: { controller: Controller }) {
             placeholder={t("team_name_placeholder")}
           />
         </label>
-        <Button type="submit" disabled={controller.isMutating}>
+        <Button type="submit" className="w-full sm:w-auto" disabled={controller.isMutating}>
           {t("create_team")}
         </Button>
       </form>
@@ -49,29 +64,49 @@ export function TomatoTeamsView({ controller }: { controller: Controller }) {
       {controller.teams.length === 0 ? (
         <EmptyState title={t("empty_teams")} description={t("teams_description")} />
       ) : (
-        <div className="grid gap-4 lg:grid-cols-[minmax(0,16rem)_1fr]">
-          <ul className="space-y-2">
-            {controller.teams.map((team) => (
-              <li key={team.id}>
-                <button
-                  type="button"
-                  onClick={() => controller.setSelectedTeamId(team.id)}
-                  className={`w-full rounded-lg border px-3 py-2 text-left text-sm ${
-                    controller.selectedTeamId === team.id
-                      ? "border-primary-600 bg-primary-50"
-                      : "border-outlineVariant bg-surfaceLow"
-                  }`}
-                >
-                  <span className="block font-medium text-onSurface">{team.name}</span>
-                  <span className="block text-onSurfaceVariant">
-                    {team.slug} · {team.status}
-                  </span>
-                </button>
-              </li>
-            ))}
-          </ul>
+        <div className="grid min-h-0 flex-1 grid-cols-1 grid-rows-[auto_minmax(12rem,1fr)] gap-4 lg:grid-cols-[minmax(0,18rem)_minmax(0,1fr)] lg:grid-rows-1">
+          <section className="flex min-h-0 flex-col gap-2">
+            <label className="flex shrink-0 flex-col gap-1 text-sm">
+              <span>{t("search_teams")}</span>
+              <Input
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                placeholder={t("search_teams_placeholder")}
+              />
+            </label>
+            <ul
+              aria-label={t("team_list")}
+              className="h-48 min-h-0 space-y-2 overflow-y-auto overflow-x-hidden lg:h-auto lg:flex-1"
+            >
+              {filteredTeams.length === 0 ? (
+                <li className="px-1 text-sm text-onSurfaceVariant">{t("no_matching_teams")}</li>
+              ) : (
+                filteredTeams.map((team) => (
+                  <li key={team.id}>
+                    <button
+                      type="button"
+                      onClick={() => controller.setSelectedTeamId(team.id)}
+                      className={`min-h-12 w-full rounded-lg border px-3 py-2 text-left text-sm ${
+                        controller.selectedTeamId === team.id
+                          ? "border-primary-600 bg-primary-50"
+                          : "border-outlineVariant bg-surfaceLow"
+                      }`}
+                    >
+                      <span className="block font-medium text-onSurface">{team.name}</span>
+                      <span className="block text-onSurfaceVariant">
+                        {team.slug} · {team.status}
+                      </span>
+                    </button>
+                  </li>
+                ))
+              )}
+            </ul>
+          </section>
 
-          <div className="space-y-4 rounded-xl border border-outlineVariant bg-surfaceLow p-4">
+          <section
+            aria-label={t("team_details")}
+            className="min-h-0 space-y-4 overflow-y-auto overflow-x-hidden rounded-xl border border-outlineVariant bg-surfaceLow p-4"
+          >
             <div className="flex flex-wrap gap-2">
               <Button type="button" onClick={() => void controller.issueKey()} disabled={controller.isMutating}>
                 {t("create_key")}
@@ -80,18 +115,15 @@ export function TomatoTeamsView({ controller }: { controller: Controller }) {
                 type="button"
                 variant="outline"
                 onClick={() => {
-                  const team = controller.teams.find((row) => row.id === controller.selectedTeamId);
-                  if (team) {
+                  if (selectedTeam) {
                     void controller.setTeamStatus(
-                      team.id,
-                      team.status === "active" ? "disabled" : "active",
+                      selectedTeam.id,
+                      selectedTeam.status === "active" ? "disabled" : "active",
                     );
                   }
                 }}
               >
-                {controller.teams.find((row) => row.id === controller.selectedTeamId)?.status === "active"
-                  ? t("deactivate")
-                  : t("activate")}
+                {selectedTeam?.status === "active" ? t("deactivate") : t("activate")}
               </Button>
             </div>
 
@@ -141,7 +173,7 @@ export function TomatoTeamsView({ controller }: { controller: Controller }) {
                 </Select>
               </label>
               <div className="flex items-end">
-                <Button type="button" onClick={() => void controller.saveRouting()}>
+                <Button type="button" className="w-full sm:w-auto" onClick={() => void controller.saveRouting()}>
                   {t("save_routing")}
                 </Button>
               </div>
@@ -163,7 +195,7 @@ export function TomatoTeamsView({ controller }: { controller: Controller }) {
                   onChange={(event) => controller.setTokenLimit(event.target.value)}
                 />
               </label>
-              <Button type="button" onClick={() => void controller.saveLimits()}>
+              <Button type="button" className="w-full sm:w-auto" onClick={() => void controller.saveLimits()}>
                 {t("save_limits")}
               </Button>
               <label className="flex flex-col gap-1 text-sm sm:col-span-2">
@@ -174,11 +206,11 @@ export function TomatoTeamsView({ controller }: { controller: Controller }) {
                   placeholder={t("blocked_topics_placeholder")}
                 />
               </label>
-              <Button type="button" onClick={() => void controller.saveGuardrails()}>
+              <Button type="button" className="w-full sm:w-auto" onClick={() => void controller.saveGuardrails()}>
                 {t("save_guardrails")}
               </Button>
             </div>
-          </div>
+          </section>
         </div>
       )}
 

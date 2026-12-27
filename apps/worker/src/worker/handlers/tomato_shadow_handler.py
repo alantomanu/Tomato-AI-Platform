@@ -3,17 +3,18 @@
 from __future__ import annotations
 
 import logging
-import os
 import time
 from decimal import Decimal
 from typing import Any
 
+from application.tomato.ports import ProviderError
 from eventing import ConsumptionContext, EventEnvelope
 from infrastructure.database.tomato_models import Provider, ProviderModel
 from infrastructure.tomato.advanced_store import SqlAlchemyShadowRepository
-from infrastructure.tomato.providers import FakeChatProvider, GeminiChatProvider, GroqChatProvider
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from worker.handlers.tomato_provider_adapters import load_tomato_provider_adapters
 
 logger = logging.getLogger(__name__)
 
@@ -30,22 +31,35 @@ class TomatoShadowCompareHandler:
         started = time.perf_counter()
         status = "completed"
         candidate_output = ""
+        error_code = None
+        candidate_provider = None
         try:
-            adapter, model_name = await self._resolve_adapter(candidate_model)
+            adapter, model_name, candidate_provider = await self._resolve_adapter(candidate_model)
             result = await adapter.complete(
                 model=model_name,
-                request={"messages": payload.get("messages") or []},
+                request={"messages": _shadow_messages(payload.get("messages"))},
                 timeout_seconds=30,
             )
             candidate_output = result.content or ""
-        except Exception:
+        except Exception as exc:
             status = "failed"
+            error_code = _shadow_error_code(exc)
             logger.exception(
                 "Shadow comparison failed",
-                extra={"request_id": payload.get("request_id"), "event_id": context.event_id},
+                extra={
+                    "request_id": payload.get("request_id"),
+                    "event_id": context.event_id,
+                    "error_code": error_code,
+                    "candidate_model": candidate_model,
+                },
             )
         latency_ms = int((time.perf_counter() - started) * 1000)
         live_output = str(payload.get("live_output") or "")
+        metadata: dict[str, Any] = {"candidate_output": candidate_output[:500]}
+        if candidate_provider:
+            metadata["candidate_provider"] = candidate_provider
+        if error_code:
+            metadata["error_code"] = error_code
         async with self._session_factory() as session:
             await SqlAlchemyShadowRepository(session).record(
                 {
@@ -61,39 +75,48 @@ class TomatoShadowCompareHandler:
                     if status == "completed"
                     else None,
                     "status": status,
-                    "metadata": {"candidate_output": candidate_output[:500]},
+                    "metadata": metadata,
                 }
             )
             await session.commit()
 
-    async def _resolve_adapter(self, candidate_model: str) -> tuple[Any, str]:
-        adapters = _adapters()
+    async def _resolve_adapter(self, candidate_model: str) -> tuple[Any, str, str]:
+        adapters = load_tomato_provider_adapters(
+            fake_gemini_content="shadow-gemini",
+            fake_groq_content="shadow-groq",
+        )
         async with self._session_factory() as session:
             model = await session.scalar(
                 select(ProviderModel).where(ProviderModel.model_name == candidate_model)
             )
-            if model is not None:
-                provider = await session.get(Provider, model.provider_id)
-                if provider and provider.slug in adapters:
-                    return adapters[provider.slug], model.model_name
-        if candidate_model in adapters:
-            return adapters[candidate_model], candidate_model
-        if "gemini" in adapters:
-            return adapters["gemini"], candidate_model
-        raise RuntimeError("no adapter for shadow candidate")
+            if model is None:
+                raise RuntimeError("shadow candidate is not in the catalogue")
+            provider = await session.get(Provider, model.provider_id)
+            if provider is None or provider.slug not in adapters:
+                raise RuntimeError("no adapter for shadow candidate")
+            return adapters[provider.slug], model.model_name, provider.slug
 
 
-def _adapters() -> dict[str, Any]:
-    if (os.getenv("TOMATO_USE_FAKE_PROVIDERS") or "").lower() in {"1", "true", "yes"}:
-        return {
-            "gemini": FakeChatProvider("gemini", content="shadow-gemini"),
-            "groq": FakeChatProvider("groq", content="shadow-groq"),
-        }
-    adapters: dict[str, Any] = {}
-    gemini = (os.getenv("GEMINI_API_KEY") or os.getenv("API_GEMINI_API_KEY") or "").strip()
-    groq = (os.getenv("GROQ_API_KEY") or "").strip()
-    if gemini:
-        adapters["gemini"] = GeminiChatProvider(gemini)
-    if groq:
-        adapters["groq"] = GroqChatProvider(groq)
-    return adapters
+def _shadow_messages(raw: Any) -> list[dict[str, str]]:
+    messages: list[dict[str, str]] = []
+    if not isinstance(raw, list):
+        return messages
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
+        content = item.get("content")
+        messages.append(
+            {
+                "role": str(item.get("role") or "user"),
+                "content": "" if content is None else str(content),
+            }
+        )
+    return messages
+
+
+def _shadow_error_code(exc: Exception) -> str:
+    if isinstance(exc, ProviderError):
+        return exc.category
+    if isinstance(exc, RuntimeError):
+        return "adapter_unavailable"
+    return "shadow_failed"

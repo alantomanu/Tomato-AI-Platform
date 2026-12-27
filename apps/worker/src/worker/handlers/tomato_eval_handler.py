@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-import os
 import time
 from decimal import Decimal
 from typing import Any
@@ -13,9 +12,10 @@ from domain.tomato.guardrails import interpolate_prompt
 from eventing import ConsumptionContext, EventEnvelope
 from infrastructure.database.tomato_models import PromptVersion, Provider, ProviderModel
 from infrastructure.tomato.advanced_store import SqlAlchemyEvalJobRepository
-from infrastructure.tomato.providers import FakeChatProvider, GeminiChatProvider, GroqChatProvider
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from worker.handlers.tomato_provider_adapters import load_tomato_provider_adapters
 
 logger = logging.getLogger(__name__)
 
@@ -65,7 +65,10 @@ class TomatoEvalRunHandler:
                 await session.scalars(select(ProviderModel).where(ProviderModel.model_name.in_(model_names)))
             ).all()
             providers = {row.id: row for row in (await session.scalars(select(Provider))).all()}
-            adapters = _adapters()
+            adapters = load_tomato_provider_adapters(
+                fake_gemini_content="refund approved",
+                fake_groq_content="refund approved",
+            )
             for case in work["cases"]:
                 for version in versions:
                     for model in models:
@@ -116,22 +119,6 @@ class TomatoEvalRunHandler:
                         )
             await repo.mark_run(run_id, status="completed")
             await session.commit()
-
-
-def _adapters() -> dict[str, Any]:
-    if (os.getenv("TOMATO_USE_FAKE_PROVIDERS") or "").lower() in {"1", "true", "yes"}:
-        return {
-            "gemini": FakeChatProvider("gemini", content="refund approved"),
-            "groq": FakeChatProvider("groq", content="refund approved"),
-        }
-    adapters: dict[str, Any] = {}
-    gemini = (os.getenv("GEMINI_API_KEY") or os.getenv("API_GEMINI_API_KEY") or "").strip()
-    groq = (os.getenv("GROQ_API_KEY") or "").strip()
-    if gemini:
-        adapters["gemini"] = GeminiChatProvider(gemini)
-    if groq:
-        adapters["groq"] = GroqChatProvider(groq)
-    return adapters
 
 
 def _messages_for(input_data: dict[str, Any], version: PromptVersion) -> list[dict[str, str]]:

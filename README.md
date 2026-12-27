@@ -150,7 +150,7 @@ pnpm test:e2e
 
 ## MCP
 
-`GET /mcp` lists tools. `POST /mcp` accepts JSON-RPC `tools/call` for `top_spending_team`, `spend_by_team`, and `gateway_health`. Yesterday uses Asia/Kolkata.
+`GET /mcp` lists tools. `POST /mcp` accepts JSON-RPC `tools/call` for `top_spending_team`, `spend_by_team`, and `gateway_health`. MCP posts do not use browser CSRF cookies. Yesterday uses Asia/Kolkata.
 
 ## Deploy
 

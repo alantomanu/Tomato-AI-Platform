@@ -148,6 +148,37 @@ export function ChartIcon(props: IconProps) {
   );
 }
 
+/** Request traces / activity timeline. */
+export function ActivityIcon(props: IconProps) {
+  return (
+    <svg {...defaultProps} {...props}>
+      <path d="M3 12h3l2.5-6 4 12 2.5-6H21" />
+    </svg>
+  );
+}
+
+/** Token usage and spend. */
+export function WalletIcon(props: IconProps) {
+  return (
+    <svg {...defaultProps} {...props}>
+      <rect x="3" y="6" width="18" height="13" rx="2" />
+      <path d="M3 10h18" />
+      <path d="M16 14.5h2" />
+    </svg>
+  );
+}
+
+/** Eval comparison / scored run. */
+export function ClipboardCheckIcon(props: IconProps) {
+  return (
+    <svg {...defaultProps} {...props}>
+      <rect x="8" y="3" width="8" height="4" rx="1" />
+      <path d="M16 5h2a2 2 0 012 2v12a2 2 0 01-2 2H6a2 2 0 01-2-2V7a2 2 0 012-2h2" />
+      <path d="M9 13.5l2 2 4-4" />
+    </svg>
+  );
+}
+
 export function SettingsIcon(props: IconProps) {
   return (
     <svg {...defaultProps} {...props}>

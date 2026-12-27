@@ -18,11 +18,7 @@ test("admin shell routes load without runtime errors", async ({ page }) => {
   expect(homeRes?.ok()).toBeTruthy();
   await expect(page).toHaveURL(/\/$/);
   await expect(page.getByRole("heading", { name: "Dashboard" })).toBeVisible();
-
-  const appsRes = await page.goto("/applications");
-  expect(appsRes?.ok()).toBeTruthy();
-  await expect(page).toHaveURL(/\/applications$/);
-  await expect(page.getByRole("heading", { name: "Applications" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Applications" })).toHaveCount(0);
 
   const teamsRes = await page.goto("/teams");
   expect(teamsRes?.ok()).toBeTruthy();
@@ -35,4 +31,18 @@ test("admin shell routes load without runtime errors", async ({ page }) => {
   const usageRes = await page.goto("/usage");
   expect(usageRes?.ok()).toBeTruthy();
   await expect(page.getByRole("heading", { name: "Usage" })).toBeVisible();
+
+  const promptsRes = await page.goto("/prompts");
+  expect(promptsRes?.ok()).toBeTruthy();
+  await expect(page.getByRole("heading", { name: "Prompts" })).toBeVisible();
+
+  const evalsRes = await page.goto("/evals");
+  expect(evalsRes?.ok()).toBeTruthy();
+  await expect(page.getByRole("heading", { name: "Evals" })).toBeVisible();
+});
+
+test("legacy applications route redirects to the dashboard", async ({ page }) => {
+  await page.goto("/applications");
+  await expect(page).toHaveURL(/\/$/);
+  await expect(page.getByRole("heading", { name: "Dashboard" })).toBeVisible();
 });

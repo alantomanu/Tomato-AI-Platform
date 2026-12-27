@@ -163,6 +163,8 @@ class FactorySemanticCacheStore:
         embedding: list[float],
         threshold: float,
         prompt_version_id: UUID | None,
+        requested_model: str,
+        response_format_digest: str,
     ) -> CachedCompletion | None:
         return await _with_session(
             lambda session: SqlAlchemySemanticCacheStore(session).lookup(
@@ -171,6 +173,8 @@ class FactorySemanticCacheStore:
                 embedding=embedding,
                 threshold=threshold,
                 prompt_version_id=prompt_version_id,
+                requested_model=requested_model,
+                response_format_digest=response_format_digest,
             ),
             write=True,
         )
@@ -187,6 +191,8 @@ class FactorySemanticCacheStore:
         ttl_seconds: int,
         provider_model_id: UUID | None,
         prompt_version_id: UUID | None,
+        requested_model: str,
+        response_format_digest: str,
     ) -> None:
         await _with_session(
             lambda session: SqlAlchemySemanticCacheStore(session).store(
@@ -199,6 +205,8 @@ class FactorySemanticCacheStore:
                 ttl_seconds=ttl_seconds,
                 provider_model_id=provider_model_id,
                 prompt_version_id=prompt_version_id,
+                requested_model=requested_model,
+                response_format_digest=response_format_digest,
             ),
             write=True,
         )

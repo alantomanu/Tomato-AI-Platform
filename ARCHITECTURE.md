@@ -101,6 +101,8 @@ A semantic hit requires:
 - Unexpired TTL
 - Similarity at or above the configured threshold
 - Matching prompt version
+- Same requested model, including `"auto"` versus an explicit catalogue name
+- Same response format
 
 Streaming and tool-call requests skip the cache. Cache lookup failures fall through to the provider. Hit rate is exposed on the dashboard.
 

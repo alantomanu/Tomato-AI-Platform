@@ -12,6 +12,7 @@ from domain.tomato.guardrails import (
     redact_pii,
     validate_json_schema,
 )
+from domain.tomato.reasoning import strip_reasoning_text, visible_output_tokens
 from domain.tomato.refund import MockOrder, check_refund_eligibility
 from domain.tomato.routing import RoutingCandidate, select_routing_candidates
 
@@ -36,5 +37,7 @@ __all__ = [
     "check_refund_eligibility",
     "generate_raw_api_key",
     "select_routing_candidates",
+    "strip_reasoning_text",
     "validate_chat_request",
+    "visible_output_tokens",
 ]

@@ -11,8 +11,10 @@ from infrastructure.database.tomato_models import (
     EMBEDDING_MODEL_NAME,
     TOMATO_TABLE_NAMES,
     ApiKey,
+    ProviderAttempt,
     ProviderRateLimit,
     SemanticCacheEntry,
+    UsageRecord,
 )
 
 
@@ -39,7 +41,10 @@ def test_semantic_cache_uses_gemini_embedding_2_dimensions() -> None:
     assert EMBEDDING_MODEL_NAME == "gemini-embedding-2"
     assert "team_id" in SemanticCacheEntry.__table__.c
     assert "source_text_hash" in SemanticCacheEntry.__table__.c
+    assert "requested_model" in SemanticCacheEntry.__table__.c
+    assert "response_format_digest" in SemanticCacheEntry.__table__.c
     index_names = {index.name for index in SemanticCacheEntry.__table__.indexes}
+    assert "ix_semantic_cache_team_requested_model_expires" in index_names
     assert not any("hnsw" in (name or "").lower() for name in index_names)
     assert not any("ivfflat" in (name or "").lower() for name in index_names)
 
@@ -78,3 +83,12 @@ def test_provider_rate_limits_include_daily_request_cap() -> None:
     assert "requests_per_minute" in columns
     assert "requests_per_day" in columns
     assert "tokens_per_minute" in columns
+
+
+def test_usage_records_store_thinking_tokens() -> None:
+    usage_columns = set(UsageRecord.__table__.c.keys())
+    attempt_columns = set(ProviderAttempt.__table__.c.keys())
+    assert "thinking_tokens" in usage_columns
+    assert "thinking_tokens" in attempt_columns
+    assert "input_tokens" in usage_columns
+    assert "output_tokens" in usage_columns

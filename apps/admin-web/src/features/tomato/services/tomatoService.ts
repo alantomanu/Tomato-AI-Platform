@@ -2,11 +2,15 @@ import { readOperatorFacingApiError } from "@fsdp/web-config";
 import type {
   TomatoApiKey,
   TomatoEvalRun,
+  TomatoEvalRunDetail,
+  TomatoModel,
   TomatoOverview,
   TomatoPrompt,
   TomatoShadowReport,
   TomatoTeam,
   TomatoTrace,
+  TomatoTraceQuery,
+  TomatoUsageQuery,
   TomatoUsageRow,
 } from "@/features/tomato/types/tomato";
 import { getBackendApiV1BaseUrl } from "@/services/runtimeConfigService";
@@ -137,24 +141,59 @@ export async function updateTomatoLimits(
   await readJson<unknown>(response);
 }
 
-export async function fetchTomatoTraces(): Promise<TomatoTrace[]> {
-  const response = await fetch(await tomatoUrl("/traces"), {
-    method: "GET",
-    credentials: "include",
-    headers: { Accept: "application/json" },
-    cache: "no-store",
-  });
+function withQuery(path: string, query: Record<string, string | boolean | undefined>): string {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(query)) {
+    if (value === undefined || value === "") {
+      continue;
+    }
+    params.set(key, String(value));
+  }
+  const encoded = params.toString();
+  return encoded ? `${path}?${encoded}` : path;
+}
+
+export async function fetchTomatoTraces(query: TomatoTraceQuery = {}): Promise<TomatoTrace[]> {
+  const response = await fetch(
+    await tomatoUrl(
+      withQuery("/traces", {
+        q: query.q,
+        team_id: query.team_id,
+        provider: query.provider,
+        status: query.status,
+        cache_hit: query.cache_hit,
+        fallback: query.fallback,
+        sort: query.sort,
+      }),
+    ),
+    {
+      method: "GET",
+      credentials: "include",
+      headers: { Accept: "application/json" },
+      cache: "no-store",
+    },
+  );
   const data = await readJson<{ traces?: TomatoTrace[] }>(response);
   return Array.isArray(data.traces) ? data.traces : [];
 }
 
-export async function fetchTomatoUsage(): Promise<TomatoUsageRow[]> {
-  const response = await fetch(await tomatoUrl("/usage"), {
-    method: "GET",
-    credentials: "include",
-    headers: { Accept: "application/json" },
-    cache: "no-store",
-  });
+export async function fetchTomatoUsage(query: TomatoUsageQuery = {}): Promise<TomatoUsageRow[]> {
+  const response = await fetch(
+    await tomatoUrl(
+      withQuery("/usage", {
+        q: query.q,
+        team_id: query.team_id,
+        usage_source: query.usage_source,
+        sort: query.sort,
+      }),
+    ),
+    {
+      method: "GET",
+      credentials: "include",
+      headers: { Accept: "application/json" },
+      cache: "no-store",
+    },
+  );
   const data = await readJson<{ usage?: TomatoUsageRow[] }>(response);
   return Array.isArray(data.usage) ? data.usage : [];
 }
@@ -213,14 +252,14 @@ export async function promoteTomatoPrompt(promptId: string, versionId: string): 
   await readJson<unknown>(response);
 }
 
-export async function fetchTomatoEvalRun(runId: string): Promise<TomatoEvalRun & { comparison?: unknown[] }> {
+export async function fetchTomatoEvalRun(runId: string): Promise<TomatoEvalRunDetail> {
   const response = await fetch(await tomatoUrl(`/eval-runs/${encodeURIComponent(runId)}`), {
     method: "GET",
     credentials: "include",
     headers: { Accept: "application/json" },
     cache: "no-store",
   });
-  return readJson<TomatoEvalRun & { comparison?: unknown[] }>(response);
+  return readJson<TomatoEvalRunDetail>(response);
 }
 
 export async function fetchTomatoEvalRuns(): Promise<TomatoEvalRun[]> {
@@ -262,6 +301,17 @@ export async function startTomatoEvalRun(input: {
     body: JSON.stringify(input),
   });
   return readJson<TomatoEvalRun>(response);
+}
+
+export async function fetchTomatoModels(): Promise<TomatoModel[]> {
+  const response = await fetch(await tomatoUrl("/models"), {
+    method: "GET",
+    credentials: "include",
+    headers: { Accept: "application/json" },
+    cache: "no-store",
+  });
+  const data = await readJson<{ models?: TomatoModel[] }>(response);
+  return Array.isArray(data.models) ? data.models : [];
 }
 
 export async function fetchTomatoShadowReport(): Promise<TomatoShadowReport> {

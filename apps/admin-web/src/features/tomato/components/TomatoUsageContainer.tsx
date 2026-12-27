@@ -12,7 +12,7 @@ export function TomatoUsageContainer() {
       fillMainHeight
       denseHeader
       title={tCommon("page_usage")}
-      description={t("usage_description")}
+      subtitle={t("usage_description")}
     >
       <TomatoUsageView />
     </AdminPageContainer>

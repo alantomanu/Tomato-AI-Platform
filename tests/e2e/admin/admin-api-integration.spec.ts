@@ -27,15 +27,15 @@ test.describe("full-stack API integration", () => {
     expect(payload.backendApiBaseUrl).toMatch(/^https?:\/\//);
   });
 
-  test("applications list reaches API through the admin BFF", async ({ page }) => {
+  test("tomato teams list reaches API through the admin BFF", async ({ page }) => {
     const apiResponsePromise = page.waitForResponse(
       (res) =>
-        res.url().includes("/api/v1/applications") &&
+        res.url().includes("/api/v1/tomato/teams") &&
         res.request().method() === "GET",
       { timeout: 15_000 },
     );
 
-    await page.goto("/applications");
+    await page.goto("/teams");
     const apiResponse = await apiResponsePromise;
     expect([200, 401, 403, 503]).toContain(apiResponse.status());
   });

@@ -88,9 +88,11 @@ def validate_worker_config() -> bool:
         sys.path.insert(
             0, str(Path(__file__).parent.parent / "apps" / "worker" / "src")
         )
+        from dotenv import load_dotenv
         from worker.config.settings import load_settings
         from worker.config.startup_requirements import validate_worker_serving_requirements
 
+        load_dotenv(Path(__file__).parent.parent / "apps" / "worker" / ".env", override=False)
         config = load_settings()
         validate_worker_serving_requirements(config)
         print("✅ Worker configuration is valid")

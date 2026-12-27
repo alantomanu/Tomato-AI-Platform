@@ -46,8 +46,8 @@ export function DashboardView() {
   }, [tomato]);
 
   return (
-    <div className="space-y-8">
-      <section className="rounded-xl border border-outlineVariant bg-surfaceLow p-6 shadow-sm">
+    <div className="min-h-0 flex-1 space-y-6 overflow-y-auto overflow-x-hidden">
+      <section className="rounded-xl border border-outlineVariant bg-surfaceLow p-4 shadow-sm sm:p-6">
         <h2 className="text-lg font-semibold text-onSurface">{tomato("overview_title")}</h2>
         {isLoading ? (
           <div className="mt-4 flex items-center gap-2 text-sm text-onSurfaceVariant">
@@ -59,7 +59,7 @@ export function DashboardView() {
             {errorMessage}
           </p>
         ) : overview ? (
-          <dl className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <dl className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <Metric label={tomato("requests")} value={String(overview.request_count)} />
             <Metric label={tomato("success")} value={String(overview.success_count)} />
             <Metric label={tomato("errors")} value={String(overview.error_count)} />
@@ -84,10 +84,10 @@ export function DashboardView() {
         {overview?.spend_by_team && overview.spend_by_team.length > 0 ? (
           <div className="mt-4">
             <h3 className="text-sm font-semibold text-onSurface">{tomato("spend_by_team")}</h3>
-            <ul className="mt-2 space-y-1 text-sm text-onSurfaceVariant">
+            <ul className="mt-2 max-h-48 space-y-1 overflow-y-auto text-sm text-onSurfaceVariant">
               {overview.spend_by_team.map((row) => (
                 <li key={row.team_id}>
-                  {row.team_name}: {row.spend_inr} INR · {row.total_tokens} tokens
+                  {row.team_name}: {row.spend_inr} INR · {row.total_tokens} {tomato("tokens")}
                 </li>
               ))}
             </ul>
@@ -95,38 +95,38 @@ export function DashboardView() {
         ) : null}
       </section>
 
-      <section className="rounded-xl border border-outlineVariant bg-surfaceLow p-6 shadow-sm">
-        <h2 className="text-lg font-semibold text-onSurface">{t("teams_card_title")}</h2>
-        <p className="mt-1 max-w-2xl text-sm text-onSurfaceVariant">{t("teams_card_body")}</p>
-        <Link
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+        <QuickLinkCard
+          title={t("teams_card_title")}
+          body={t("teams_card_body")}
           href="/teams"
-          className="mt-4 inline-flex text-sm font-semibold text-primary-700 underline decoration-primary-600/30 underline-offset-2"
-        >
-          {t("teams_card_link")}
-        </Link>
-      </section>
-
-      <section className="rounded-xl border border-outlineVariant bg-surfaceLow p-6 shadow-sm">
-        <h2 className="text-lg font-semibold text-onSurface">{t("traces_card_title")}</h2>
-        <p className="mt-1 max-w-2xl text-sm text-onSurfaceVariant">{t("traces_card_body")}</p>
-        <Link
+          linkLabel={t("teams_card_link")}
+        />
+        <QuickLinkCard
+          title={t("traces_card_title")}
+          body={t("traces_card_body")}
           href="/traces"
-          className="mt-4 inline-flex text-sm font-semibold text-primary-700 underline decoration-primary-600/30 underline-offset-2"
-        >
-          {t("traces_card_link")}
-        </Link>
-      </section>
-
-      <section className="rounded-xl border border-outlineVariant bg-surfaceLow p-6 shadow-sm">
-        <h2 className="text-lg font-semibold text-onSurface">{t("applications_card_title")}</h2>
-        <p className="mt-1 max-w-2xl text-sm text-onSurfaceVariant">{t("applications_card_body")}</p>
-        <Link
-          href="/applications"
-          className="mt-4 inline-flex text-sm font-semibold text-primary-700 underline decoration-primary-600/30 underline-offset-2 transition-colors hover:text-primary-900 hover:decoration-primary-900/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:ring-offset-2"
-        >
-          {t("applications_card_link")}
-        </Link>
-      </section>
+          linkLabel={t("traces_card_link")}
+        />
+        <QuickLinkCard
+          title={t("usage_card_title")}
+          body={t("usage_card_body")}
+          href="/usage"
+          linkLabel={t("usage_card_link")}
+        />
+        <QuickLinkCard
+          title={t("prompts_card_title")}
+          body={t("prompts_card_body")}
+          href="/prompts"
+          linkLabel={t("prompts_card_link")}
+        />
+        <QuickLinkCard
+          title={t("evals_card_title")}
+          body={t("evals_card_body")}
+          href="/evals"
+          linkLabel={t("evals_card_link")}
+        />
+      </div>
     </div>
   );
 }
@@ -134,8 +134,33 @@ export function DashboardView() {
 function Metric({ label, value }: { label: string; value: string }) {
   return (
     <div className="rounded-lg border border-outlineVariant bg-surface px-3 py-2">
-      <dt className="text-xs text-onSurfaceVariant">{label}</dt>
+      <dt className="text-sm text-onSurfaceVariant">{label}</dt>
       <dd className="mt-1 text-lg font-semibold text-onSurface">{value}</dd>
     </div>
+  );
+}
+
+function QuickLinkCard({
+  title,
+  body,
+  href,
+  linkLabel,
+}: {
+  title: string;
+  body: string;
+  href: string;
+  linkLabel: string;
+}) {
+  return (
+    <section className="rounded-xl border border-outlineVariant bg-surfaceLow p-4 shadow-sm sm:p-6">
+      <h2 className="text-lg font-semibold text-onSurface">{title}</h2>
+      <p className="mt-1 max-w-2xl text-sm text-onSurfaceVariant">{body}</p>
+      <Link
+        href={href}
+        className="mt-4 inline-flex min-h-12 items-center text-sm font-semibold text-primary-700 underline decoration-primary-600/30 underline-offset-2"
+      >
+        {linkLabel}
+      </Link>
+    </section>
   );
 }

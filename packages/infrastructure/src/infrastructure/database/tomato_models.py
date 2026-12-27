@@ -756,9 +756,11 @@ class RequestTrace(Base):
             name="fk_request_traces_routing_policies",
             ondelete="RESTRICT",
         ),
+        Index("ix_request_traces_created_at", "created_at"),
         Index("ix_request_traces_team_id_created_at", "team_id", "created_at"),
         Index("ix_request_traces_status_created_at", "request_status", "created_at"),
         Index("ix_request_traces_selected_model_id_created_at", "selected_model_id", "created_at"),
+        Index("ix_request_traces_latency_created_at", "total_latency_ms", "created_at"),
         Index("ix_request_traces_api_key_id", "api_key_id"),
         Index("ix_request_traces_routing_policy_id", "routing_policy_id"),
     )
@@ -837,6 +839,7 @@ class ProviderAttempt(Base):
     latency_ms: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     input_tokens: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     output_tokens: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    thinking_tokens: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     error_code: Mapped[str | None] = mapped_column(Text, nullable=True)
     error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
     started_at: Mapped[datetime] = mapped_column(_TS, nullable=False)
@@ -852,6 +855,7 @@ class UsageRecord(Base):
         UniqueConstraint("provider_attempt_id", name="uq_usage_records_provider_attempt_id"),
         CheckConstraint("input_tokens >= 0", name="ck_usage_records_input_tokens"),
         CheckConstraint("output_tokens >= 0", name="ck_usage_records_output_tokens"),
+        CheckConstraint("thinking_tokens >= 0", name="ck_usage_records_thinking_tokens"),
         CheckConstraint("total_tokens >= 0", name="ck_usage_records_total_tokens"),
         CheckConstraint("input_cost >= 0", name="ck_usage_records_input_cost"),
         CheckConstraint("output_cost >= 0", name="ck_usage_records_output_cost"),
@@ -901,6 +905,7 @@ class UsageRecord(Base):
     model_pricing_id: Mapped[uuid.UUID | None] = mapped_column(_UUID, nullable=True)
     input_tokens: Mapped[int] = mapped_column(BigInteger, nullable=False)
     output_tokens: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    thinking_tokens: Mapped[int] = mapped_column(BigInteger, nullable=False, server_default=text("0"))
     total_tokens: Mapped[int] = mapped_column(BigInteger, nullable=False)
     input_cost: Mapped[Decimal] = mapped_column(Numeric(18, 8), nullable=False)
     output_cost: Mapped[Decimal] = mapped_column(Numeric(18, 8), nullable=False)
@@ -938,6 +943,12 @@ class SemanticCacheEntry(Base):
             ondelete="RESTRICT",
         ),
         Index("ix_semantic_cache_team_id_expires_at", "team_id", "expires_at"),
+        Index(
+            "ix_semantic_cache_team_requested_model_expires",
+            "team_id",
+            "requested_model",
+            "expires_at",
+        ),
         Index("ix_semantic_cache_provider_model_id", "provider_model_id"),
         Index("ix_semantic_cache_prompt_version_id", "prompt_version_id"),
     )
@@ -955,6 +966,10 @@ class SemanticCacheEntry(Base):
     source_text_hash: Mapped[str] = mapped_column(Text, nullable=False)
     provider_model_id: Mapped[uuid.UUID | None] = mapped_column(_UUID, nullable=True)
     prompt_version_id: Mapped[uuid.UUID | None] = mapped_column(_UUID, nullable=True)
+    requested_model: Mapped[str] = mapped_column(Text, nullable=False, server_default=text("''"))
+    response_format_digest: Mapped[str] = mapped_column(
+        Text, nullable=False, server_default=text("''")
+    )
     response_payload: Mapped[dict] = mapped_column(JSONB, nullable=False)
     similarity_threshold: Mapped[Decimal] = mapped_column(Numeric(5, 4), nullable=False)
     hit_count: Mapped[int] = mapped_column(BigInteger, nullable=False, server_default=text("0"))

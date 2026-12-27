@@ -1,41 +1,25 @@
 "use client";
 
-import { EmptyState, Spinner } from "@fsdp/ui";
+import {
+  DataTable,
+  DataTableBody,
+  DataTableHead,
+  DataTableRow,
+  DataTableScroll,
+  DataTableTd,
+  DataTableTh,
+  EmptyState,
+  Spinner,
+} from "@fsdp/ui";
 import { useTranslations } from "next-intl";
-import { useEffect, useState } from "react";
-import { fetchTomatoTraces } from "@/features/tomato/services/tomatoService";
-import type { TomatoTrace } from "@/features/tomato/types/tomato";
+import { TomatoTraceFilters } from "@/features/tomato/components/TomatoTraceFilters";
+import { useTomatoTracesController } from "@/features/tomato/hooks/useTomatoTracesController";
 
 export function TomatoTracesView() {
   const t = useTranslations("tomato");
-  const [rows, setRows] = useState<TomatoTrace[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const controller = useTomatoTracesController();
 
-  useEffect(() => {
-    let cancelled = false;
-    void (async () => {
-      try {
-        const traces = await fetchTomatoTraces();
-        if (!cancelled) {
-          setRows(traces);
-        }
-      } catch (error) {
-        if (!cancelled) {
-          setErrorMessage(error instanceof Error ? error.message : t("load_error"));
-        }
-      } finally {
-        if (!cancelled) {
-          setIsLoading(false);
-        }
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [t]);
-
-  if (isLoading) {
+  if (controller.isLoading) {
     return (
       <div className="flex items-center gap-2 text-sm text-onSurfaceVariant">
         <Spinner />
@@ -43,48 +27,74 @@ export function TomatoTracesView() {
       </div>
     );
   }
-  if (errorMessage) {
+  if (controller.errorMessage) {
     return (
       <p className="text-sm text-error" role="alert">
-        {errorMessage}
+        {controller.errorMessage}
       </p>
     );
   }
-  if (rows.length === 0) {
-    return <EmptyState title={t("empty_traces")} description={t("traces_description")} />;
-  }
+
   return (
-    <div className="overflow-x-auto rounded-xl border border-outlineVariant">
-      <table className="min-w-full text-left text-sm">
-        <thead className="bg-surfaceLow text-onSurfaceVariant">
-          <tr>
-            <th className="px-3 py-2">{t("request_id")}</th>
-            <th className="px-3 py-2">{t("provider")}</th>
-            <th className="px-3 py-2">{t("model")}</th>
-            <th className="px-3 py-2">{t("status")}</th>
-            <th className="px-3 py-2">{t("latency")}</th>
-            <th className="px-3 py-2">{t("tokens")}</th>
-            <th className="px-3 py-2">{t("cost")}</th>
-            <th className="px-3 py-2">{t("cache_hit")}</th>
-            <th className="px-3 py-2">{t("fallback")}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((row) => (
-            <tr key={row.id} className="border-t border-outlineVariant">
-              <td className="px-3 py-2 font-mono text-xs">{row.request_id}</td>
-              <td className="px-3 py-2">{row.provider ?? "—"}</td>
-              <td className="px-3 py-2">{row.requested_model}</td>
-              <td className="px-3 py-2">{row.status}</td>
-              <td className="px-3 py-2">{row.latency_ms ?? "—"}</td>
-              <td className="px-3 py-2">{row.tokens ?? 0}</td>
-              <td className="px-3 py-2">{row.cost_inr ?? "0"}</td>
-              <td className="px-3 py-2">{row.cache_hit ? t("yes") : t("no")}</td>
-              <td className="px-3 py-2">{row.fallback ? t("yes") : t("no")}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+    <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto">
+      <TomatoTraceFilters
+        search={controller.search}
+        teamId={controller.teamId}
+        provider={controller.provider}
+        status={controller.status}
+        cacheHit={controller.cacheHit}
+        fallback={controller.fallback}
+        sort={controller.sort}
+        teams={controller.teams}
+        hasFilters={controller.hasFilters}
+        onSearchChange={controller.setSearch}
+        onTeamChange={controller.setTeamId}
+        onProviderChange={controller.setProvider}
+        onStatusChange={controller.setStatus}
+        onCacheHitChange={controller.setCacheHit}
+        onFallbackChange={controller.setFallback}
+        onSortChange={controller.setSort}
+        onClear={controller.clearFilters}
+      />
+      {controller.rows.length === 0 ? (
+        <EmptyState
+          title={controller.hasFilters ? t("no_matching_traces") : t("empty_traces")}
+          description={t("traces_description")}
+        />
+      ) : (
+        <DataTableScroll className="min-h-[14rem]">
+          <DataTable className="min-w-[720px]">
+            <DataTableHead>
+              <tr>
+                <DataTableTh>{t("request_id")}</DataTableTh>
+                <DataTableTh>{t("provider")}</DataTableTh>
+                <DataTableTh>{t("model")}</DataTableTh>
+                <DataTableTh>{t("status")}</DataTableTh>
+                <DataTableTh>{t("latency")}</DataTableTh>
+                <DataTableTh>{t("tokens")}</DataTableTh>
+                <DataTableTh>{t("cost")}</DataTableTh>
+                <DataTableTh>{t("cache_hit")}</DataTableTh>
+                <DataTableTh>{t("fallback")}</DataTableTh>
+              </tr>
+            </DataTableHead>
+            <DataTableBody>
+              {controller.rows.map((row) => (
+                <DataTableRow key={row.id}>
+                  <DataTableTd className="font-mono text-xs">{row.request_id}</DataTableTd>
+                  <DataTableTd>{row.provider ?? "—"}</DataTableTd>
+                  <DataTableTd>{row.requested_model}</DataTableTd>
+                  <DataTableTd>{row.status}</DataTableTd>
+                  <DataTableTd>{row.latency_ms ?? "—"}</DataTableTd>
+                  <DataTableTd>{row.tokens ?? 0}</DataTableTd>
+                  <DataTableTd>{row.cost_inr ?? "0"}</DataTableTd>
+                  <DataTableTd>{row.cache_hit ? t("yes") : t("no")}</DataTableTd>
+                  <DataTableTd>{row.fallback ? t("yes") : t("no")}</DataTableTd>
+                </DataTableRow>
+              ))}
+            </DataTableBody>
+          </DataTable>
+        </DataTableScroll>
+      )}
     </div>
   );
 }

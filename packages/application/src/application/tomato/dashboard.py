@@ -8,6 +8,18 @@ from uuid import UUID
 
 from domain.tomato.errors import TomatoValidationError
 
+from application.tomato.list_query import (
+    TRACE_LIST_MAX,
+    TRACE_SORTS,
+    TRACE_STATUSES,
+    USAGE_LIST_MAX,
+    USAGE_SORTS,
+    USAGE_SOURCES,
+    clamp_limit,
+    clean_search,
+    require_choice,
+    require_sort,
+)
 from application.tomato.ports import DashboardRepository
 
 _PROVIDER_STATUSES = {"active", "inactive", "disabled"}
@@ -54,11 +66,61 @@ class TomatoDashboard:
             raise TomatoValidationError("provider or model not found", code="not_found")
         return updated
 
-    async def traces(self, request_id: str | None = None) -> dict:
-        return {"traces": await self._dashboard.list_traces(request_id=request_id)}
+    async def traces(
+        self,
+        *,
+        request_id: str | None = None,
+        search: str | None = None,
+        team_id: UUID | None = None,
+        provider: str | None = None,
+        status: str | None = None,
+        cache_hit: bool | None = None,
+        fallback: bool | None = None,
+        sort: str | None = None,
+        limit: int | None = None,
+    ) -> dict:
+        cleaned_request_id = request_id.strip() if request_id else None
+        if cleaned_request_id == "":
+            cleaned_request_id = None
+        if cleaned_request_id and len(cleaned_request_id) > 200:
+            raise TomatoValidationError("request id is too long", code="invalid_request_id")
+        cleaned_provider = provider.strip() if provider else None
+        if cleaned_provider == "":
+            cleaned_provider = None
+        if cleaned_provider and len(cleaned_provider) > 50:
+            raise TomatoValidationError("invalid provider", code="invalid_provider")
+        return {
+            "traces": await self._dashboard.list_traces(
+                limit=clamp_limit(limit, default=TRACE_LIST_MAX, maximum=TRACE_LIST_MAX),
+                request_id=cleaned_request_id,
+                search=clean_search(search),
+                team_id=team_id,
+                provider=cleaned_provider,
+                status=require_choice(status, TRACE_STATUSES, field="status"),
+                cache_hit=cache_hit,
+                fallback=fallback,
+                sort=require_sort(sort, TRACE_SORTS, default="newest"),
+            )
+        }
 
-    async def usage(self) -> dict:
-        return {"usage": await self._dashboard.list_usage()}
+    async def usage(
+        self,
+        *,
+        search: str | None = None,
+        team_id: UUID | None = None,
+        usage_source: str | None = None,
+        sort: str | None = None,
+        limit: int | None = None,
+    ) -> dict:
+        return {
+            "usage": await self._dashboard.list_usage(
+                limit=clamp_limit(limit, default=USAGE_LIST_MAX, maximum=USAGE_LIST_MAX),
+                search=clean_search(search),
+                team_id=team_id,
+                usage_source=require_choice(usage_source, USAGE_SOURCES, field="usage_source"),
+                sort=require_sort(sort, USAGE_SORTS, default="newest"),
+            )
+        }
 
     async def spend_by_team(self, start: datetime, end: datetime) -> list[dict]:
         return await self._dashboard.spend_by_team_between(start, end)

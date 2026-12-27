@@ -80,6 +80,7 @@ class ProviderChatResult:
     tool_calls: list[dict[str, Any]] = field(default_factory=list)
     input_tokens: int | None = None
     output_tokens: int | None = None
+    thinking_tokens: int | None = None
     raw_model: str | None = None
 
 
@@ -224,8 +225,26 @@ class DashboardRepository(Protocol):
         tokens_per_minute: int | None,
         max_concurrent_requests: int | None,
     ) -> dict[str, Any] | None: ...
-    async def list_traces(self, limit: int = 100, request_id: str | None = None) -> list[dict[str, Any]]: ...
-    async def list_usage(self, limit: int = 50) -> list[dict[str, Any]]: ...
+    async def list_traces(
+        self,
+        limit: int = 100,
+        request_id: str | None = None,
+        search: str | None = None,
+        team_id: UUID | None = None,
+        provider: str | None = None,
+        status: str | None = None,
+        cache_hit: bool | None = None,
+        fallback: bool | None = None,
+        sort: str = "newest",
+    ) -> list[dict[str, Any]]: ...
+    async def list_usage(
+        self,
+        limit: int = 50,
+        search: str | None = None,
+        team_id: UUID | None = None,
+        usage_source: str | None = None,
+        sort: str = "newest",
+    ) -> list[dict[str, Any]]: ...
     async def spend_by_team_between(self, start: datetime, end: datetime) -> list[dict[str, Any]]: ...
     async def set_provider_status(self, slug: str, status: str) -> bool: ...
     async def set_model_status(self, model_id: UUID, status: str) -> bool: ...
@@ -306,6 +325,8 @@ class SemanticCacheStore(Protocol):
         embedding: list[float],
         threshold: float,
         prompt_version_id: UUID | None,
+        requested_model: str,
+        response_format_digest: str,
     ) -> CachedCompletion | None: ...
     async def store(
         self,
@@ -319,6 +340,8 @@ class SemanticCacheStore(Protocol):
         ttl_seconds: int,
         provider_model_id: UUID | None,
         prompt_version_id: UUID | None,
+        requested_model: str,
+        response_format_digest: str,
     ) -> None: ...
     async def hit_rate(self) -> dict[str, Any]: ...
 

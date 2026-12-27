@@ -26,9 +26,9 @@ export interface AppShellProps {
  *   │           │                header                     │
  *   │           ├───────────────────────────────────────────┤
  *   │  sidebar  │                                           │
- *   │  (full    │            main (only this                │
- *   │   height, │            region scrolls,                │
- *   │   starts  │            vertically only)               │
+ *   │  (full    │            main (pages fill this          │
+ *   │   height, │            region; lists and tables       │
+ *   │   starts  │            scroll inside the page)        │
  *   │   at top) │                                           │
  *   └───────────┴───────────────────────────────────────────┘
  *
@@ -233,7 +233,7 @@ export function AppShell({
         <main
           id="app-main-content"
           tabIndex={-1}
-          className="min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden pb-[env(safe-area-inset-bottom)] focus:outline-none"
+          className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden pb-[env(safe-area-inset-bottom)] focus:outline-none"
         >
           {children}
         </main>

@@ -1,14 +1,20 @@
 {
   "dashboard": {
     "page_description": "Overview and quick links for Tomato AI Platform.",
-    "applications_card_title": "Applications",
-    "applications_card_body": "Register OAuth clients, copy secrets once, and manage application status.",
-    "applications_card_link": "Open Applications",
     "teams_card_title": "Teams and keys",
     "teams_card_body": "Issue per-team Tomato API keys and set routing policies.",
     "teams_card_link": "Open Teams",
     "traces_card_title": "Traces",
     "traces_card_body": "Inspect request traces, fallback, and latency after the worker persists them.",
-    "traces_card_link": "Open Traces"
+    "traces_card_link": "Open Traces",
+    "usage_card_title": "Usage and spend",
+    "usage_card_body": "Review total INR spend, token counts, and the usage ledger.",
+    "usage_card_link": "Open Usage",
+    "prompts_card_title": "Prompts",
+    "prompts_card_body": "Version prompts and promote a live version without a deploy.",
+    "prompts_card_link": "Open Prompts",
+    "evals_card_title": "Evals",
+    "evals_card_body": "Compare prompt versions across two models on accuracy, latency, and cost.",
+    "evals_card_link": "Open Evals"
   }
 }

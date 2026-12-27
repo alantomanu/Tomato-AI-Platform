@@ -9,6 +9,7 @@ from typing import Any
 
 import httpx
 from application.tomato.ports import ProviderChatResult, ProviderError
+from domain.tomato.reasoning import strip_reasoning_text
 
 logger = logging.getLogger(__name__)
 
@@ -34,6 +35,7 @@ class FakeChatProvider:
                 finish_reason="stop",
                 input_tokens=10,
                 output_tokens=6,
+                thinking_tokens=0,
                 raw_model=model,
             )
         tool_calls = []
@@ -54,6 +56,7 @@ class FakeChatProvider:
                 tool_calls=tool_calls,
                 input_tokens=12,
                 output_tokens=8,
+                thinking_tokens=0,
                 raw_model=model,
             )
         return ProviderChatResult(
@@ -61,6 +64,7 @@ class FakeChatProvider:
             finish_reason="stop",
             input_tokens=10,
             output_tokens=6,
+            thinking_tokens=0,
             raw_model=model,
         )
 
@@ -72,7 +76,11 @@ class FakeChatProvider:
             yield {"delta": {"tool_calls": result.tool_calls}, "finish_reason": "tool_calls"}
         else:
             yield {"delta": {"content": result.content or ""}, "finish_reason": None}
-            yield {"delta": {}, "finish_reason": "stop", "usage": {"prompt_tokens": 10, "completion_tokens": 6}}
+            yield {
+                "delta": {},
+                "finish_reason": "stop",
+                "usage": {"prompt_tokens": 10, "completion_tokens": 6, "thinking_tokens": 0},
+            }
 
     async def ping(self, timeout_seconds: float) -> bool:
         return not self.fail
@@ -88,24 +96,26 @@ class GroqChatProvider:
     async def complete(
         self, *, model: str, request: dict[str, Any], timeout_seconds: float
     ) -> ProviderChatResult:
-        payload = {**request, "model": model, "stream": False}
+        payload = _groq_request_payload(model, {**request, "model": model, "stream": False})
         data = await self._post("/chat/completions", payload, timeout_seconds)
         choice = (data.get("choices") or [{}])[0]
         message = choice.get("message") or {}
         usage = data.get("usage") or {}
+        prompt_tokens, output_tokens, thinking_tokens = _groq_usage_tokens(usage)
         return ProviderChatResult(
-            content=message.get("content"),
+            content=strip_reasoning_text(message.get("content")),
             finish_reason=choice.get("finish_reason") or "stop",
             tool_calls=message.get("tool_calls") or [],
-            input_tokens=usage.get("prompt_tokens"),
-            output_tokens=usage.get("completion_tokens"),
+            input_tokens=prompt_tokens,
+            output_tokens=output_tokens,
+            thinking_tokens=thinking_tokens,
             raw_model=data.get("model") or model,
         )
 
     async def stream(
         self, *, model: str, request: dict[str, Any], timeout_seconds: float
     ) -> AsyncIterator[dict[str, Any]]:
-        payload = {**request, "model": model, "stream": True}
+        payload = _groq_request_payload(model, {**request, "model": model, "stream": True})
         timeout = httpx.Timeout(timeout_seconds)
         headers = {"Authorization": f"Bearer {self._api_key}", "Content-Type": "application/json"}
         async with httpx.AsyncClient(timeout=timeout) as client:
@@ -123,9 +133,9 @@ class GroqChatProvider:
                         chunk = json.loads(data)
                         choice = (chunk.get("choices") or [{}])[0]
                         yield {
-                            "delta": choice.get("delta") or {},
+                            "delta": _visible_groq_delta(choice.get("delta") or {}),
                             "finish_reason": choice.get("finish_reason"),
-                            "usage": chunk.get("usage"),
+                            "usage": _openai_usage_with_thinking(chunk.get("usage")),
                         }
             except httpx.TimeoutException as exc:
                 raise ProviderError("timeout", "Groq timed out", retryable=True) from exc
@@ -206,6 +216,7 @@ class GeminiChatProvider:
                             usage = {
                                 "prompt_tokens": mapped.input_tokens,
                                 "completion_tokens": mapped.output_tokens,
+                                "thinking_tokens": mapped.thinking_tokens or 0,
                             }
             except httpx.TimeoutException as exc:
                 raise ProviderError("timeout", "Gemini timed out", retryable=True) from exc
@@ -315,6 +326,8 @@ def _from_gemini_response(data: dict[str, Any], model: str) -> ProviderChatResul
     texts: list[str] = []
     tool_calls: list[dict[str, Any]] = []
     for index, part in enumerate(parts):
+        if part.get("thought"):
+            continue
         if "text" in part:
             texts.append(part.get("text") or "")
         function_call = part.get("functionCall")
@@ -331,11 +344,65 @@ def _from_gemini_response(data: dict[str, Any], model: str) -> ProviderChatResul
             )
     usage = data.get("usageMetadata") or {}
     finish = "tool_calls" if tool_calls else "stop"
+    prompt_tokens, output_tokens, thinking_tokens = _gemini_usage_tokens(usage)
     return ProviderChatResult(
-        content="".join(texts) or None,
+        content=strip_reasoning_text("".join(texts) or None),
         finish_reason=finish,
         tool_calls=tool_calls,
-        input_tokens=usage.get("promptTokenCount"),
-        output_tokens=usage.get("candidatesTokenCount"),
+        input_tokens=prompt_tokens,
+        output_tokens=output_tokens,
+        thinking_tokens=thinking_tokens,
         raw_model=model,
     )
+
+
+def _groq_request_payload(model: str, request: dict[str, Any]) -> dict[str, Any]:
+    payload = dict(request)
+    name = model.lower()
+    if "gpt-oss" in name:
+        payload["include_reasoning"] = False
+        payload.pop("reasoning_format", None)
+        return payload
+    if "qwen" in name:
+        payload["reasoning_format"] = "hidden"
+        payload.pop("include_reasoning", None)
+    return payload
+
+
+def _visible_groq_delta(delta: dict[str, Any]) -> dict[str, Any]:
+    return {key: value for key, value in delta.items() if key not in {"reasoning", "reasoning_content"}}
+
+
+def _openai_usage_with_thinking(usage: dict[str, Any] | None) -> dict[str, Any] | None:
+    if not usage:
+        return usage
+    prompt_tokens, output_tokens, thinking_tokens = _groq_usage_tokens(usage)
+    mapped = dict(usage)
+    mapped["prompt_tokens"] = prompt_tokens
+    mapped["completion_tokens"] = output_tokens
+    mapped["thinking_tokens"] = thinking_tokens
+    return mapped
+
+
+def _groq_usage_tokens(
+    usage: dict[str, Any],
+) -> tuple[int | None, int | None, int]:
+    details = usage.get("completion_tokens_details") or {}
+    thinking = details.get("reasoning_tokens")
+    if thinking is None:
+        thinking = usage.get("reasoning_tokens")
+    if thinking is None:
+        thinking = usage.get("thinking_tokens")
+    return usage.get("prompt_tokens"), usage.get("completion_tokens"), int(thinking or 0)
+
+
+def _gemini_usage_tokens(
+    usage: dict[str, Any],
+) -> tuple[int | None, int | None, int]:
+    prompt = usage.get("promptTokenCount")
+    candidates = usage.get("candidatesTokenCount")
+    thoughts = usage.get("thoughtsTokenCount")
+    thinking = int(thoughts or 0)
+    if candidates is None and thoughts is None:
+        return prompt, None, thinking
+    return prompt, int(candidates or 0) + thinking, thinking

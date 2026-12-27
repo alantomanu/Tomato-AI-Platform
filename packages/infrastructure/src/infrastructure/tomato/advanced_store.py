@@ -124,6 +124,8 @@ class SqlAlchemySemanticCacheStore:
         embedding: list[float],
         threshold: float,
         prompt_version_id: UUID | None,
+        requested_model: str,
+        response_format_digest: str,
     ) -> CachedCompletion | None:
         exact = await self._session.scalar(
             select(SemanticCacheEntry).where(
@@ -132,9 +134,7 @@ class SqlAlchemySemanticCacheStore:
                 SemanticCacheEntry.expires_at > datetime.now(UTC),
             )
         )
-        if exact is not None and (
-            prompt_version_id is None or exact.prompt_version_id == prompt_version_id
-        ):
+        if exact is not None and _prompt_version_matches(exact.prompt_version_id, prompt_version_id):
             exact.hit_count += 1
             await self._session.flush()
             return CachedCompletion(exact.response_payload, 1.0, exact.id)
@@ -147,18 +147,28 @@ class SqlAlchemySemanticCacheStore:
                 FROM semantic_cache
                 WHERE team_id = :team_id
                   AND expires_at > now()
+                  AND requested_model = :requested_model
+                  AND response_format_digest = :response_format_digest
+                  AND prompt_version_id IS NOT DISTINCT FROM CAST(:prompt_version_id AS uuid)
                 ORDER BY embedding <=> CAST(:embedding AS vector)
                 LIMIT 3
                 """
             ),
-            {"embedding": vector, "team_id": str(team_id)},
+            {
+                "embedding": vector,
+                "team_id": str(team_id),
+                "requested_model": requested_model,
+                "response_format_digest": response_format_digest,
+                "prompt_version_id": str(prompt_version_id) if prompt_version_id else None,
+            },
         )
         for row in result.mappings():
             similarity = float(row["similarity"] or 0)
             version = row["prompt_version_id"]
             if similarity < threshold:
                 continue
-            if prompt_version_id is not None and version is not None and UUID(str(version)) != prompt_version_id:
+            stored_version = UUID(str(version)) if version is not None else None
+            if not _prompt_version_matches(stored_version, prompt_version_id):
                 continue
             entry = await self._session.get(SemanticCacheEntry, row["id"])
             if entry is None:
@@ -180,6 +190,8 @@ class SqlAlchemySemanticCacheStore:
         ttl_seconds: int,
         provider_model_id: UUID | None,
         prompt_version_id: UUID | None,
+        requested_model: str,
+        response_format_digest: str,
     ) -> None:
         existing = await self._session.scalar(
             select(SemanticCacheEntry).where(
@@ -201,6 +213,8 @@ class SqlAlchemySemanticCacheStore:
                     source_text_hash=digest,
                     provider_model_id=provider_model_id,
                     prompt_version_id=prompt_version_id,
+                    requested_model=requested_model,
+                    response_format_digest=response_format_digest,
                     response_payload=response_payload,
                     similarity_threshold=Decimal(str(threshold)),
                     expires_at=expires,
@@ -214,6 +228,8 @@ class SqlAlchemySemanticCacheStore:
             existing.similarity_threshold = Decimal(str(threshold))
             existing.provider_model_id = provider_model_id
             existing.prompt_version_id = prompt_version_id
+            existing.requested_model = requested_model
+            existing.response_format_digest = response_format_digest
         await self._session.flush()
 
     async def hit_rate(self) -> dict[str, Any]:
@@ -581,6 +597,7 @@ class SqlAlchemyShadowRepository:
                     "candidate_latency_ms": row.candidate_latency_ms,
                     "outputs_match": row.outputs_match,
                     "status": row.status,
+                    "error_code": (row.record_metadata or {}).get("error_code"),
                 }
                 for row in rows
             ],
@@ -592,3 +609,7 @@ class SqlAlchemyShadowRepository:
 def cache_key_for(team_id: UUID, request_text: str, model: str, extra: str) -> str:
     material = f"{team_id}|{model}|{extra}|{request_text}"
     return hashlib.sha256(material.encode("utf-8")).hexdigest()
+
+
+def _prompt_version_matches(stored: UUID | None, requested: UUID | None) -> bool:
+    return stored == requested

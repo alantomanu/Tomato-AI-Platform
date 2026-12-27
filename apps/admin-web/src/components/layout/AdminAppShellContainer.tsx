@@ -12,7 +12,7 @@ export interface AdminAppShellContainerProps {
 
 /**
  * App shell wrapper: toast provider, sidebar, and header stay mounted across
- * dashboard and applications navigations.
+ * dashboard and Tomato operator pages.
  */
 export function AdminAppShellContainer({
   children,

@@ -100,6 +100,8 @@ class CSRFProtectionMiddleware:
             return True
         if path.startswith("/v1/") or path.startswith("/api/eval") or path.startswith("/api/v1/tomato"):
             return True
+        if path == "/mcp" or path.startswith("/mcp/"):
+            return True
         if authorization.lower().startswith("bearer "):
             return True
         return False

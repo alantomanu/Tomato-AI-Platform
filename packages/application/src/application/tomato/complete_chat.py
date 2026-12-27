@@ -23,6 +23,7 @@ from domain.tomato.guardrails import (
     redact_pii,
     validate_json_schema,
 )
+from domain.tomato.reasoning import ReasoningStreamFilter, strip_reasoning_text
 from domain.tomato.routing import RoutingCandidate, select_routing_candidates
 
 from application.tomato.ports import (
@@ -184,9 +185,11 @@ class CompleteChat:
                     attempts.extend(used_attempts)
                     _number_attempts(attempts)
                     if result is not None:
+                        result = self._hide_reasoning(result)
                         result = await self._validate_or_repair(
                             provider, candidate, outbound, result, guardrail
                         )
+                        result = self._hide_reasoning(result)
                         result = self._redact_result(result, guardrail)
                         await self._record_quota_tokens(held, result)
                         await self._circuits.record_success(candidate.provider_slug)
@@ -365,6 +368,7 @@ class CompleteChat:
         usage: dict[str, Any] | None = None
         first = True
         policy = guardrail or _DEFAULT_POLICY
+        reasoning_filter = ReasoningStreamFilter()
         try:
             async for chunk in provider.stream(
                 model=candidate.model_name,
@@ -372,10 +376,16 @@ class CompleteChat:
                 timeout_seconds=self._timeout_seconds,
             ):
                 delta = dict(chunk.get("delta") or {})
+                delta.pop("reasoning", None)
+                delta.pop("reasoning_content", None)
                 if delta.get("content"):
-                    redacted = self._redact_text(str(delta["content"]), policy)
+                    visible = reasoning_filter.push(str(delta["content"]))
+                    redacted = self._redact_text(visible, policy) if visible else ""
                     delta["content"] = redacted
-                    content_parts.append(redacted)
+                    if redacted:
+                        content_parts.append(redacted)
+                    else:
+                        delta.pop("content", None)
                 if delta.get("tool_calls"):
                     tool_calls.extend(delta["tool_calls"])
                 if chunk.get("finish_reason"):
@@ -410,6 +420,31 @@ class CompleteChat:
             _number_attempts(attempts)
             raise
 
+        flushed = reasoning_filter.flush()
+        if flushed:
+            redacted_tail = self._redact_text(flushed, policy)
+            if redacted_tail:
+                content_parts.append(redacted_tail)
+                yield (
+                    "data: "
+                    + frame_json(
+                        {
+                            "id": request_id,
+                            "object": "chat.completion.chunk",
+                            "created": created,
+                            "model": candidate.model_name,
+                            "choices": [
+                                {
+                                    "index": 0,
+                                    "delta": {"content": redacted_tail},
+                                    "finish_reason": None,
+                                }
+                            ],
+                        }
+                    )
+                    + "\n\n"
+                )
+
         attempts.append(
             _attempt(
                 candidate,
@@ -419,17 +454,21 @@ class CompleteChat:
                 latency_ms=int((time.perf_counter() - attempt_started) * 1000),
                 input_tokens=(usage or {}).get("prompt_tokens"),
                 output_tokens=(usage or {}).get("completion_tokens"),
+                thinking_tokens=(usage or {}).get("thinking_tokens"),
             )
         )
         _number_attempts(attempts)
         await self._circuits.record_success(candidate.provider_slug)
-        result = ProviderChatResult(
-            content="".join(content_parts) or None,
-            finish_reason=finish_reason,
-            tool_calls=tool_calls,
-            input_tokens=(usage or {}).get("prompt_tokens"),
-            output_tokens=(usage or {}).get("completion_tokens"),
-            raw_model=candidate.model_name,
+        result = self._hide_reasoning(
+            ProviderChatResult(
+                content="".join(content_parts) or None,
+                finish_reason=finish_reason,
+                tool_calls=tool_calls,
+                input_tokens=(usage or {}).get("prompt_tokens"),
+                output_tokens=(usage or {}).get("completion_tokens"),
+                thinking_tokens=(usage or {}).get("thinking_tokens"),
+                raw_model=candidate.model_name,
+            )
         )
         if held_quotas:
             await self._record_quota_tokens(held_quotas, result)
@@ -496,6 +535,10 @@ class CompleteChat:
         ]
         return replace(request, messages=messages)
 
+    def _hide_reasoning(self, result: ProviderChatResult) -> ProviderChatResult:
+        result.content = strip_reasoning_text(result.content)
+        return result
+
     def _redact_result(self, result: ProviderChatResult, policy: GuardrailPolicy) -> ProviderChatResult:
         if result.content:
             result.content = self._redact_text(result.content, policy)
@@ -537,6 +580,8 @@ class CompleteChat:
                 embedding=embedding,
                 threshold=policy.cache_similarity_threshold,
                 prompt_version_id=prompt_version_id,
+                requested_model=request.model,
+                response_format_digest=_response_format_digest(request.response_format),
             )
         except Exception:
             return None
@@ -577,6 +622,8 @@ class CompleteChat:
                 ttl_seconds=policy.cache_ttl_seconds,
                 provider_model_id=candidate.model_id,
                 prompt_version_id=prompt_version_id,
+                requested_model=request.model,
+                response_format_digest=_response_format_digest(request.response_format),
             )
         except Exception:
             return
@@ -593,7 +640,7 @@ class CompleteChat:
         if schema is None or not policy.json_validation_enabled:
             return result
         try:
-            parsed = parse_json_output(result.content)
+            parsed = parse_json_output(strip_reasoning_text(result.content))
             validate_json_schema(parsed, schema)
             result.content = json.dumps(parsed)
             return result
@@ -616,7 +663,7 @@ class CompleteChat:
             request=_provider_payload(repaired_request, stream=False),
             timeout_seconds=self._timeout_seconds,
         )
-        parsed = parse_json_output(repaired.content)
+        parsed = parse_json_output(strip_reasoning_text(repaired.content))
         validate_json_schema(parsed, schema)
         repaired.content = json.dumps(parsed)
         return repaired
@@ -846,6 +893,7 @@ class CompleteChat:
                         latency_ms=int((time.perf_counter() - started) * 1000),
                         input_tokens=result.input_tokens,
                         output_tokens=result.output_tokens,
+                        thinking_tokens=result.thinking_tokens,
                     )
                 )
                 return result, None, recorded
@@ -894,6 +942,7 @@ class CompleteChat:
             "usage": {
                 "input_tokens": 0,
                 "output_tokens": 0,
+                "thinking_tokens": 0,
                 "total_tokens": 0,
                 "total_cost_inr": "0",
                 "usage_source": "estimated",
@@ -916,6 +965,7 @@ class CompleteChat:
         usage_source = "provider_reported"
         input_tokens = result.input_tokens
         output_tokens = result.output_tokens
+        thinking_tokens = int(result.thinking_tokens or 0)
         if input_tokens is None or output_tokens is None:
             usage_source = "estimated"
             input_tokens = input_tokens if input_tokens is not None else _ESTIMATE_TOKENS
@@ -945,6 +995,7 @@ class CompleteChat:
                 "prompt_tokens": input_tokens,
                 "completion_tokens": output_tokens,
                 "total_tokens": input_tokens + output_tokens,
+                "completion_tokens_details": {"reasoning_tokens": thinking_tokens},
             },
         }
         return {
@@ -967,6 +1018,7 @@ class CompleteChat:
                 "model_pricing_id": str(candidate.pricing_id) if candidate.pricing_id else None,
                 "input_tokens": input_tokens,
                 "output_tokens": output_tokens,
+                "thinking_tokens": thinking_tokens,
                 "total_tokens": input_tokens + output_tokens,
                 "input_cost": str(input_cost),
                 "output_cost": str(output_cost),
@@ -1098,6 +1150,13 @@ def _conversation_text(request: ChatRequest) -> str:
     return "\n".join(f"{message.role}:{message.content or ''}" for message in request.messages)
 
 
+def _response_format_digest(response_format: dict[str, Any] | None) -> str:
+    if not response_format:
+        return ""
+    material = json.dumps(response_format, sort_keys=True, default=str)
+    return hashlib.sha256(material.encode("utf-8")).hexdigest()
+
+
 def _cache_key(team_id: Any, request: ChatRequest, request_text: str, prompt_version_id: Any) -> str:
     extra = json.dumps(
         {
@@ -1121,6 +1180,7 @@ def _attempt(
     http_status: int | None = None,
     input_tokens: int | None = None,
     output_tokens: int | None = None,
+    thinking_tokens: int | None = None,
 ) -> dict[str, Any]:
     return {
         "provider_id": str(candidate.provider_id),
@@ -1134,6 +1194,7 @@ def _attempt(
         "latency_ms": latency_ms,
         "input_tokens": input_tokens,
         "output_tokens": output_tokens,
+        "thinking_tokens": thinking_tokens,
         "error_code": error_code,
         "started_at": datetime.now(UTC).isoformat(),
     }

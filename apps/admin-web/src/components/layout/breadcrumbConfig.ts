@@ -1,6 +1,5 @@
 /** Maps URL segments to human-readable labels (admin IA). */
 export const ROUTE_SEGMENT_LABELS: Record<string, string> = {
-  applications: "Applications",
   teams: "Teams",
   traces: "Traces",
   usage: "Usage",
@@ -24,8 +23,8 @@ export type BreadcrumbItem = {
 };
 
 /**
- * Breadcrumbs for the app shell. Home is the Dashboard; Applications and
- * deeper segments are nested under `/applications/...`.
+ * Breadcrumbs for the app shell. Home is the Dashboard; Tomato pages nest
+ * under their top-level route.
  */
 export function buildBreadcrumbsFromPath(pathname: string): BreadcrumbItem[] {
   const normalized = pathname && pathname !== "" ? pathname : "/";
@@ -35,8 +34,8 @@ export function buildBreadcrumbsFromPath(pathname: string): BreadcrumbItem[] {
     return [{ label: "Dashboard" }];
   }
 
-  if (["applications", "teams", "traces", "usage", "prompts", "evals"].includes(segments[0] ?? "")) {
-    const root = segments[0] ?? "";
+  const root = segments[0] ?? "";
+  if (["teams", "traces", "usage", "prompts", "evals"].includes(root)) {
     const rootLabel = ROUTE_SEGMENT_LABELS[root] ?? root;
     if (segments.length === 1) {
       return [
@@ -44,18 +43,13 @@ export function buildBreadcrumbsFromPath(pathname: string): BreadcrumbItem[] {
         { label: rootLabel },
       ];
     }
-  }
-
-  if (segments[0] === "applications") {
-    const items: BreadcrumbItem[] = [{ label: "Dashboard", href: "/" }];
-    if (segments.length === 1) {
-      items.push({ label: "Applications" });
-      return items;
-    }
-    items.push({ label: "Applications", href: "/applications" });
-    let acc = "/applications";
+    const items: BreadcrumbItem[] = [
+      { label: "Dashboard", href: "/" },
+      { label: rootLabel, href: `/${root}` },
+    ];
+    let acc = `/${root}`;
     for (let i = 1; i < segments.length; i++) {
-      const seg = segments[i];
+      const seg = segments[i] ?? "";
       acc += `/${seg}`;
       const isLast = i === segments.length - 1;
       const label =

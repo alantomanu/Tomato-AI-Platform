@@ -70,7 +70,7 @@ export function AdminPageContainer({
         "mx-auto w-full min-w-0 max-w-7xl",
         outerPad,
         // Never allow horizontal overflow to break viewport; let the app shell main own vertical scroll.
-        "box-border flex min-h-0 flex-1 flex-col overflow-x-hidden",
+        "box-border flex min-h-0 flex-1 flex-col overflow-hidden",
       ]
         .filter(Boolean)
         .join(" ")}
@@ -116,9 +116,9 @@ export function AdminPageContainer({
         ) : null}
       </div>
       {fillMainHeight ? (
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col">{children}</div>
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">{children}</div>
       ) : (
-        children
+        <div className="min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden">{children}</div>
       )}
     </div>
   );
